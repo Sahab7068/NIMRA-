@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NIMRA AI</string>
+    <string name="tagline">Think • Speak • Get It Done</string>
+    <string name="state_off">Listening band hai</string>
+    <string name="state_idle">Taiyar</string>
+    <string name="state_listening">Sun rahi hoon…</string>
+    <string name="state_thinking">Soch rahi hoon…</string>
+    <string name="state_speaking">Bol rahi hoon…</string>
+    <string name="btn_start">▶  24 ghante Listening shuru karo</string>
+    <string name="btn_stop">■  Listening band karo</string>
+    <string name="btn_setup">Setup</string>
+    <string name="btn_settings">Settings</string>
+    <string name="card_system">System</string>
+    <string name="card_network">Network</string>
+    <string name="card_memory">Memory</string>
+    <string name="hint_say">"NIMRA, YouTube kholo" bolkar try karo</string>
+    <string name="accessibility_desc">NIMRA aapke bolne par screen par scroll, tap, back, home aur typing jaise kaam karti hai. Yeh service sirf aapke voice command par kaam karti hai.</string>
+    <string name="settings_title">NIMRA Settings</string>
+    <string name="settings_key_hint">Gemini API key</string>
+    <string name="settings_model_hint">Gemini model naam</string>
+    <string name="settings_wake">Command se pehle "NIMRA" bolna zaruri</string>
+    <string name="settings_save">Save karo</string>
+    <string name="settings_note">API key sirf is phone mein save hoti hai, GitHub ya APK mein nahi.</string>
+</resources>

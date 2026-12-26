@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nimra" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/cyan</item>
+        <item name="colorSecondary">@color/violet</item>
+        <item name="android:windowBackground">@color/nimra_bg</item>
+        <item name="android:statusBarColor">@color/nimra_bg</item>
+        <item name="android:navigationBarColor">@color/nimra_bg</item>
+    </style>
+
+    <style name="NimraOutline" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/cyan</item>
+        <item name="android:textColor">@color/cyan</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>
