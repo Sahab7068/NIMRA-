@@ -264,7 +264,7 @@ public class MainActivity extends AppCompatActivity implements NimraState.Listen
                                     Uri.parse("package:" + getPackageName())));
                             break;
                         case 3:
-                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATIONS_SETTINGS));
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
                             break;
                         case 4:
                             extraPermLauncher.launch(new String[]{
