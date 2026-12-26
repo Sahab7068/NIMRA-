@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow user-configured LAN servers (Ollama, LM Studio, Whisper, Tabby, SearXNG).
+         HttpSupport enforces HTTPS by default for public remote hosts. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

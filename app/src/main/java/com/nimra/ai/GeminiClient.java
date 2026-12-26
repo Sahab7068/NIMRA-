@@ -2,133 +2,84 @@ package com.nimra.ai;
 
 import android.content.Context;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import com.nimra.ai.ai.AiRequest;
+import com.nimra.ai.ai.AiResponse;
+import com.nimra.ai.ai.ProviderConfigStore;
+import com.nimra.ai.ai.ProviderId;
+import com.nimra.ai.ai.ProviderRegistry;
+import com.nimra.ai.ai.SmartAiRouter;
+import com.nimra.ai.core.DiagnosticsLog;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.SocketTimeoutException;
-import java.net.URL;
-import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/** Calls the official Gemini REST API. The key comes from Settings and is never logged. */
+/**
+ * Unified AI facade preserving existing callers while delegating to SmartAiRouter
+ * (Local-first Ollama/LM Studio -> Cloud fallback only with explicit user consent).
+ */
 public final class GeminiClient {
 
     public static final class Reply {
         public final String text;
         public final boolean ok;
+        public final String engineLabel;
 
-        Reply(String text, boolean ok) {
+        Reply(String text, boolean ok, String engineLabel) {
             this.text = text;
             this.ok = ok;
+            this.engineLabel = engineLabel == null ? "" : engineLabel;
         }
     }
 
     private static final String SYSTEM =
-            "Tum NIMRA ho, ek friendly female voice assistant. User jis bhasha mein bole "
-                    + "(Hindi, English ya Hinglish) usi mein jawab do. Tumhara jawab bola jayega, "
-                    + "isliye chhota rakho (1 se 3 vakya), bina markdown, bina emoji, bina bullet points. "
-                    + "Agar phone ka koi kaam tum nahi kar sakti, seedha bata do.";
+            "Tum NIMRA ho, ek futuristic aur friendly female personal AI voice assistant. "
+                    + "User jis bhasha mein bole (Hindi, English ya Hinglish) usi mein jawab do. "
+                    + "Tumhara jawab bola jayega, isliye clear aur concise rakho (1 se 3 vakya), "
+                    + "bina markdown, bina emoji, bina bullet points. "
+                    + "Agar koi Android kaam restricted ho ya provider unavailable ho, seedha bata do.";
+
+    private static final ProviderRegistry REGISTRY = new ProviderRegistry();
 
     private GeminiClient() {
     }
 
-    /** history entries are {role, text} with role "user" or "model". */
+    public static ProviderRegistry registry() {
+        return REGISTRY;
+    }
+
+    /** Routes a voice/chat message through SmartAiRouter respecting local-first priority & consent. */
     public static Reply ask(Context c, String userText, List<String[]> history) {
-        String key = Prefs.apiKey(c);
-        if (key.isEmpty()) {
-            return new Reply("Gemini ki API key abhi set nahi hai. Settings mein key daaliye.", false);
-        }
-        HttpURLConnection conn = null;
-        try {
-            JSONObject body = new JSONObject();
-            body.put("systemInstruction", new JSONObject().put("parts",
-                    new JSONArray().put(new JSONObject().put("text", SYSTEM))));
-            JSONArray contents = new JSONArray();
-            for (String[] h : history) {
-                contents.put(content(h[0], h[1]));
-            }
-            contents.put(content("user", userText));
-            body.put("contents", contents);
-            body.put("generationConfig", new JSONObject()
-                    .put("maxOutputTokens", 400)
-                    .put("temperature", 0.7));
-
-            URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
-                    + Prefs.model(c) + ":generateContent");
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("x-goog-api-key", key);
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(20000);
-            conn.setDoOutput(true);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-            }
-
-            int code = conn.getResponseCode();
-            if (code == 429) {
-                return new Reply("Gemini ki quota limit poori ho gayi hai. Thodi der baad try karo.", false);
-            }
-            if (code == 400 || code == 401 || code == 403 || code == 404) {
-                return new Reply("Gemini ne request reject ki. API key ya model ka naam check karo.", false);
-            }
-            if (code >= 400) {
-                return new Reply("Gemini mein problem aayi, error " + code + ".", false);
-            }
-            JSONObject json = new JSONObject(read(conn.getInputStream()));
-            JSONArray cands = json.optJSONArray("candidates");
-            if (cands == null || cands.length() == 0) {
-                return new Reply("Gemini se jawab nahi mila.", false);
-            }
-            JSONObject first = cands.getJSONObject(0);
-            JSONObject contentObj = first.optJSONObject("content");
-            JSONArray parts = contentObj == null ? null : contentObj.optJSONArray("parts");
-            if (parts == null) {
-                return new Reply("Gemini ne is sawal ka jawab nahi diya.", false);
-            }
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < parts.length(); i++) {
-                sb.append(parts.getJSONObject(i).optString("text", ""));
-            }
-            String out = sb.toString().trim();
-            if (out.isEmpty()) {
-                return new Reply("Gemini ne khaali jawab diya.", false);
-            }
-            return new Reply(out, true);
-        } catch (UnknownHostException | SocketTimeoutException e) {
-            return new Reply("Internet nahi chal raha, isliye Gemini se baat nahi ho paayi.", false);
-        } catch (Exception e) {
-            return new Reply("Gemini se jawab laate waqt error aaya.", false);
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
+        return ask(c, userText, history, null, null);
     }
 
-    private static JSONObject content(String role, String text) throws JSONException {
-        return new JSONObject()
-                .put("role", role)
-                .put("parts", new JSONArray().put(new JSONObject().put("text", text)));
-    }
+    public static Reply ask(
+            Context c,
+            String userText,
+            List<String[]> history,
+            ProviderId manualProvider,
+            AiRequest.StreamCallback streamCallback
+    ) {
+        ProviderConfigStore store = new ProviderConfigStore(c);
+        SmartAiRouter router = new SmartAiRouter(REGISTRY, store);
+        AiRequest req = new AiRequest(
+                userText, SYSTEM, history,
+                com.nimra.ai.ai.AiCapability.CHAT,
+                null, null, manualProvider, null, streamCallback
+        );
+        AiResponse resp = router.route(req, (id, attempt) ->
+                NimraState.setActiveEngine(id.displayName + (attempt > 0 ? " (retry)" : "…")));
 
-    private static String read(InputStream in) throws IOException {
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-            return sb.toString();
+        if (resp.ok) {
+            String engine = (resp.providerId != null ? resp.providerId.displayName : "AI")
+                    + (resp.model.isEmpty() ? "" : " • " + resp.model);
+            NimraState.setActiveEngine(engine);
+            DiagnosticsLog.info("Router", "OK via " + engine + " in " + resp.latencyMs + "ms");
+            return new Reply(resp.text, true, engine);
         }
+        String err = resp.errorMessage.isEmpty()
+                ? "Koi AI engine available nahi hai. Settings -> AI Providers mein check karein."
+                : resp.errorMessage;
+        DiagnosticsLog.warn("Router", "Failed: " + resp.errorType + " | " + err);
+        NimraState.setActiveEngine("Unavailable");
+        return new Reply(err, false, "");
     }
 }

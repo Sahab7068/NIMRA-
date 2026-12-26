@@ -6,7 +6,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
@@ -22,6 +25,9 @@ import android.speech.SpeechRecognizer;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import com.nimra.ai.core.DiagnosticsLog;
+import com.nimra.ai.memory.MemoryStore;
+import com.nimra.ai.pilot.AutopilotPlanner;
 import com.nimra.ai.ui.AssistantState;
 
 import java.util.ArrayList;
@@ -32,21 +38,30 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 24-hour listening service. Listens in a loop, runs fast local commands first,
- * falls back to Gemini, then goes back to listening. Stays on until turned off manually.
+ * 24-hour listening foreground service.
+ * - Respects customizable wake word & confidence threshold.
+ * - Runs fast Pilot Mode & Autopilot commands locally first.
+ * - Routes general queries through SmartAiRouter (Local-first -> Cloud with consent).
+ * - Resumes lock-screen-deferred commands ONLY after normal secure unlock (ACTION_USER_PRESENT).
+ * - Supports immediate Stop/Cancel/Pause/Resume & Repeat.
  */
 public class NimraService extends Service implements RecognitionListener {
 
     public static final String ACTION_STOP = "com.nimra.ai.action.STOP";
+    public static final String ACTION_STOP_SPEAKING = "com.nimra.ai.action.STOP_SPEAKING";
+    public static final String ACTION_REPEAT = "com.nimra.ai.action.REPEAT";
+    public static final String ACTION_TEXT_COMMAND = "com.nimra.ai.action.TEXT_COMMAND";
+    public static final String EXTRA_COMMAND = "extra_command";
 
     private static final String CHANNEL_ID = "nimra_listening";
     private static final int NOTIF_ID = 42;
-    private static final long AWAKE_MS = 10_000L;
-    private static final long APPROVAL_MS = 20_000L;
+    private static final long AWAKE_MS = 12_000L;
+    private static final long APPROVAL_MS = 22_000L;
 
-    private static final String[] WAKE = {
+    private static final String[] BUILTIN_WAKE = {
             "nimra", "nimrah", "nimara", "nimera", "neemra", "nimrha",
             "निम्रा", "निमरा", "नीमरा", "नम्रा", "निम्र", "निमारा"
     };
@@ -61,6 +76,7 @@ public class NimraService extends Service implements RecognitionListener {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<String[]> history = new ArrayList<>();
     private final Runnable restartRunnable = this::startListening;
+    private final AtomicBoolean cancelTask = new AtomicBoolean(false);
 
     private SpeechRecognizer recognizer;
     private Intent recognizerIntent;
@@ -73,19 +89,60 @@ public class NimraService extends Service implements RecognitionListener {
     private long awakeUntil = 0L;
     private Runnable pendingAction = null;
     private long pendingUntil = 0L;
+    private String pendingAfterUnlock = null;
+
+    private final BroadcastReceiver unlockReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction()) && pendingAfterUnlock != null) {
+                String cmd = pendingAfterUnlock;
+                pendingAfterUnlock = null;
+                DiagnosticsLog.info("Pilot", "Device unlocked, resuming pending task.");
+                process(cmd);
+            }
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         speaker = new TtsSpeaker(this);
         createChannel();
+        registerReceiver(unlockReceiver, new IntentFilter(Intent.ACTION_USER_PRESENT));
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
             shutdown();
             return START_NOT_STICKY;
+        }
+        if (ACTION_STOP_SPEAKING.equals(action)) {
+            cancelTask.set(true);
+            if (speaker != null) {
+                speaker.stop();
+            }
+            busy = false;
+            NimraState.setState(running ? AssistantState.LISTENING : AssistantState.IDLE);
+            if (running) {
+                startListening();
+            }
+            return START_STICKY;
+        }
+        if (ACTION_REPEAT.equals(action)) {
+            if (speaker != null) {
+                NimraState.setState(AssistantState.SPEAKING);
+                speaker.repeatLast(() -> NimraState.setState(running ? AssistantState.LISTENING : AssistantState.IDLE));
+            }
+            return START_STICKY;
+        }
+        if (ACTION_TEXT_COMMAND.equals(action) && intent.hasExtra(EXTRA_COMMAND)) {
+            String cmd = intent.getStringExtra(EXTRA_COMMAND);
+            if (cmd != null && !cmd.trim().isEmpty()) {
+                process(cmd.trim());
+            }
+            return running ? START_STICKY : START_NOT_STICKY;
         }
         if (running) {
             return START_STICKY;
@@ -103,6 +160,7 @@ public class NimraService extends Service implements RecognitionListener {
                 startForeground(NOTIF_ID, n);
             }
         } catch (Exception e) {
+            DiagnosticsLog.error("Service", "Foreground start failed: " + e.getMessage());
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -115,6 +173,7 @@ public class NimraService extends Service implements RecognitionListener {
         acquireWake();
         Prefs.setListening(this, true);
         NimraState.setServiceRunning(true);
+        DiagnosticsLog.info("Voice", "24h listening started.");
         startListening();
         return START_STICKY;
     }
@@ -127,6 +186,11 @@ public class NimraService extends Service implements RecognitionListener {
     @Override
     public void onDestroy() {
         running = false;
+        try {
+            unregisterReceiver(unlockReceiver);
+        } catch (Exception ignored) {
+            // already unregistered
+        }
         main.removeCallbacksAndMessages(null);
         resetRecognizer();
         if (speaker != null) {
@@ -157,9 +221,9 @@ public class NimraService extends Service implements RecognitionListener {
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             recognizerIntent.putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 800L);
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L);
             recognizerIntent.putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600L);
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L);
         }
     }
 
@@ -199,8 +263,15 @@ public class NimraService extends Service implements RecognitionListener {
     public void onResults(Bundle results) {
         errorStreak = 0;
         ArrayList<String> r = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        float[] scores = results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
         if (r == null || r.isEmpty() || r.get(0).trim().isEmpty()) {
-            scheduleRestart(50);
+            scheduleRestart(60);
+            return;
+        }
+        float threshold = Prefs.confidenceThreshold(this);
+        if (scores != null && scores.length > 0 && scores[0] > 0f && scores[0] < threshold) {
+            DiagnosticsLog.warn("Voice", "Low confidence (" + scores[0] + "), asking clarification.");
+            respond("Mujhe clear sunai nahi diya. Kripya dobara boliye.", false, "Voice");
             return;
         }
         handleHeard(r.get(0).trim());
@@ -217,12 +288,11 @@ public class NimraService extends Service implements RecognitionListener {
         }
         if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
             errorStreak = 0;
-            scheduleRestart(50);
+            scheduleRestart(60);
             return;
         }
         errorStreak++;
         if (error == 12 || error == 13) {
-            // Hindi not available on this device: fall back to Indian English
             if (recognizerIntent != null) {
                 recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
             }
@@ -230,7 +300,7 @@ public class NimraService extends Service implements RecognitionListener {
         if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
             resetRecognizer();
         }
-        scheduleRestart(Math.min(5000L, 300L * errorStreak));
+        scheduleRestart(Math.min(5000L, 350L * errorStreak));
     }
 
     @Override
@@ -262,7 +332,7 @@ public class NimraService extends Service implements RecognitionListener {
     public void onEvent(int eventType, Bundle params) {
     }
 
-    // ---- Understanding what was said -----------------------------------
+    // ---- Command & Autopilot handling ----------------------------------
 
     private void handleHeard(String heard) {
         long now = System.currentTimeMillis();
@@ -273,7 +343,7 @@ public class NimraService extends Service implements RecognitionListener {
                 pendingAction = null;
             } else if (hasToken(lower, NO)) {
                 pendingAction = null;
-                respond("Theek hai, cancel kar diya.", false);
+                respond("Theek hai, cancel kar diya.", false, "Pilot Mode");
                 return;
             } else if (hasToken(lower, YES)) {
                 final Runnable action = pendingAction;
@@ -283,10 +353,10 @@ public class NimraService extends Service implements RecognitionListener {
                 worker.execute(() -> {
                     try {
                         action.run();
-                    } catch (Exception ignored) {
-                        // action failed
+                    } catch (Exception e) {
+                        DiagnosticsLog.error("Pilot", "Approved action failed: " + e.getMessage());
                     }
-                    main.post(() -> respond("Ho gaya.", false));
+                    main.post(() -> respond("Ho gaya.", false, "Pilot Mode"));
                 });
                 return;
             } else {
@@ -307,7 +377,7 @@ public class NimraService extends Service implements RecognitionListener {
             return;
         }
         if (cmd.isEmpty()) {
-            respond("Ji, boliye.", false);
+            respond("Ji, boliye.", false, "NIMRA");
             return;
         }
         process(cmd);
@@ -315,8 +385,15 @@ public class NimraService extends Service implements RecognitionListener {
 
     private String afterWakeWord(String original) {
         String lower = original.toLowerCase(Locale.ROOT);
+        String custom = Prefs.wakeWord(this).toLowerCase(Locale.ROOT);
         int bestEnd = -1;
-        for (String w : WAKE) {
+        if (!custom.isEmpty()) {
+            int i = lower.indexOf(custom);
+            if (i >= 0) {
+                bestEnd = Math.max(bestEnd, i + custom.length());
+            }
+        }
+        for (String w : BUILTIN_WAKE) {
             int i = lower.indexOf(w);
             if (i >= 0) {
                 bestEnd = Math.max(bestEnd, i + w.length());
@@ -340,64 +417,163 @@ public class NimraService extends Service implements RecognitionListener {
 
     private void process(final String cmd) {
         busy = true;
+        cancelTask.set(false);
+        NimraState.setPaused(false);
         NimraState.setState(AssistantState.THINKING);
         NimraState.setUser(cmd);
+
         worker.execute(() -> {
+            List<AutopilotPlanner.TaskStep> steps = AutopilotPlanner.plan(cmd);
+            if (steps.size() > 1) {
+                NimraState.setCurrentSteps(steps);
+                StringBuilder combined = new StringBuilder();
+                boolean allOk = true;
+                for (AutopilotPlanner.TaskStep step : steps) {
+                    if (cancelTask.get()) {
+                        step.status = AutopilotPlanner.StepStatus.CANCELLED;
+                        NimraState.setCurrentSteps(steps);
+                        break;
+                    }
+                    step.status = AutopilotPlanner.StepStatus.RUNNING;
+                    NimraState.setCurrentSteps(steps);
+
+                    CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), step.command);
+                    if (o.needsUnlock) {
+                        step.status = AutopilotPlanner.StepStatus.WAITING_APPROVAL;
+                        pendingAfterUnlock = step.command;
+                        combined.append(o.reply).append(' ');
+                        allOk = false;
+                        break;
+                    }
+                    if (o.approvalAction != null) {
+                        step.status = AutopilotPlanner.StepStatus.WAITING_APPROVAL;
+                        pendingAction = o.approvalAction;
+                        pendingUntil = System.currentTimeMillis() + APPROVAL_MS;
+                        combined.append(o.reply).append(' ');
+                        break;
+                    }
+                    if (o.handled) {
+                        step.status = AutopilotPlanner.StepStatus.DONE;
+                        step.detail = o.reply;
+                        if (!o.reply.isEmpty()) {
+                            combined.append(o.reply).append(' ');
+                        }
+                    } else {
+                        GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), step.command,
+                                new ArrayList<>(history));
+                        step.status = g.ok ? AutopilotPlanner.StepStatus.DONE : AutopilotPlanner.StepStatus.FAILED;
+                        step.detail = g.text;
+                        combined.append(g.text).append(' ');
+                        allOk = allOk && g.ok;
+                    }
+                    NimraState.setCurrentSteps(steps);
+                    try {
+                        Thread.sleep(650L);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+                final String finalReply = combined.toString().trim();
+                MemoryStore.addTask(getApplicationContext(), cmd, finalReply, allOk);
+                main.post(() -> respond(finalReply, false, "Autopilot"));
+                return;
+            }
+
             CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), cmd);
             final String reply;
+            final String engine;
+            if (o.repeatLast) {
+                main.post(() -> {
+                    if (speaker != null) {
+                        NimraState.setState(AssistantState.SPEAKING);
+                        speaker.repeatLast(() -> {
+                            busy = false;
+                            if (running) {
+                                startListening();
+                            } else {
+                                NimraState.setState(AssistantState.IDLE);
+                            }
+                        });
+                    }
+                });
+                return;
+            }
+            if (o.cancelTask) {
+                cancelTask.set(true);
+            }
+            if (o.pauseTask) {
+                NimraState.setPaused(true);
+            }
+            if (o.resumeTask) {
+                NimraState.setPaused(false);
+            }
+            if (o.needsUnlock) {
+                pendingAfterUnlock = cmd;
+            }
             if (o.handled) {
                 reply = o.reply;
+                engine = "Pilot Mode (Local)";
+                NimraState.setActiveEngine(engine);
             } else {
                 GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), cmd,
                         new ArrayList<>(history));
                 reply = g.text;
+                engine = g.engineLabel;
                 if (g.ok) {
                     history.add(new String[]{"user", cmd});
                     history.add(new String[]{"model", g.text});
-                    while (history.size() > 8) {
+                    while (history.size() > 10) {
                         history.remove(0);
                     }
                 }
             }
+            if (!reply.isEmpty()) {
+                MemoryStore.addChat(getApplicationContext(), cmd, reply, engine);
+            }
             main.post(() -> {
-                if (!running) {
-                    return;
-                }
                 if (o.approvalAction != null) {
                     pendingAction = o.approvalAction;
                     pendingUntil = System.currentTimeMillis() + APPROVAL_MS;
                 }
-                respond(reply, o.stopService);
+                respond(reply, o.stopService, engine);
             });
         });
     }
 
-    // ---- Speaking and going back to listening --------------------------
+    // ---- Speaking & lifecycle ------------------------------------------
 
-    private void respond(String reply, final boolean thenStop) {
+    private void respond(String reply, final boolean thenStop, String engine) {
         busy = true;
         if (reply == null || reply.isEmpty()) {
             busy = false;
             awakeUntil = System.currentTimeMillis() + AWAKE_MS;
             if (thenStop) {
                 shutdown();
-            } else {
+            } else if (running) {
                 startListening();
+            } else {
+                NimraState.setState(AssistantState.IDLE);
             }
             return;
         }
         NimraState.setReply(reply);
+        if (engine != null && !engine.isEmpty()) {
+            NimraState.setActiveEngine(engine);
+        }
         NimraState.setState(AssistantState.SPEAKING);
         if (speaker == null) {
+            busy = false;
             return;
         }
         speaker.speak(reply, () -> {
             busy = false;
             if (thenStop) {
                 shutdown();
-            } else {
+            } else if (running) {
                 awakeUntil = System.currentTimeMillis() + AWAKE_MS;
                 startListening();
+            } else {
+                NimraState.setState(AssistantState.IDLE);
             }
         });
     }
@@ -423,8 +599,6 @@ public class NimraService extends Service implements RecognitionListener {
         stopForeground(true);
         stopSelf();
     }
-
-    // ---- Wake lock and notification ------------------------------------
 
     private void acquireWake() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -460,9 +634,9 @@ public class NimraService extends Service implements RecognitionListener {
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("NIMRA sun rahi hai")
-                .setContentText("\"NIMRA\" bolkar command do. Band karne ke liye button dabao.")
+                .setContentText("\"" + Prefs.wakeWord(this) + "\" bolkar command do. Stop ke liye tap karein.")
                 .setContentIntent(open)
-                .addAction(0, "Band karo", stop)
+                .addAction(0, "Stop", stop)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

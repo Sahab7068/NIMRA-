@@ -1,0 +1,6 @@
+{
+  "name": "NIMRA AI",
+  "description": "3D Holographic multi-model personal Android AI assistant with local-first Smart AI Router (Ollama, LM Studio, Whisper, Vosk, SpeechBrain, Tabby, SearXNG), 7 encrypted Cloud AI adapters, Pilot Mode, Autopilot planner, Vision Mode, and 18-section settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

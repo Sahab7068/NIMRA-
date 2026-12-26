@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="nimra_bg">#020716</color>
+    <color name="nimra_surface">#C80B142B</color>
+    <color name="nimra_surface_alt">#D9121B3A</color>
     <color name="cyan">#00E5FF</color>
+    <color name="cyan_soft">#4000E5FF</color>
     <color name="violet">#B24DFF</color>
-    <color name="blue">#2F7BFF</color>
-    <color name="text_white">#FFFFFF</color>
-    <color name="text_dim">#A6C8E6FF</color>
+    <color name="violet_soft">#40B24DFF</color>
+    <color name="blue">#3D6DFF</color>
+    <color name="emerald">#00F5A0</color>
+    <color name="amber">#FFB84D</color>
+    <color name="rose">#FF4F7B</color>
+    <color name="text_white">#F4F8FF</color>
+    <color name="text_dim">#9EB8DE</color>
+    <color name="light_bg">#F2F6FC</color>
+    <color name="light_card">#FFFFFF</color>
+    <color name="light_text">#0A1633</color>
+    <color name="light_dim">#4E6287</color>
 </resources>

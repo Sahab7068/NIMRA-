@@ -3,6 +3,7 @@ package com.nimra.ai;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
@@ -10,7 +11,10 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.List;
 
-/** Lets NIMRA do back/home/scroll/tap/type when the user asks by voice. */
+/**
+ * Lets NIMRA perform authorized Pilot Mode actions (back/home/scroll/tap/type/read screen/lock)
+ * strictly on explicit user voice commands. Does not secretly record or bypass Android security.
+ */
 public class NimraAccessibilityService extends AccessibilityService {
 
     private static volatile NimraAccessibilityService instance;
@@ -33,7 +37,7 @@ public class NimraAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // NIMRA only acts on voice commands, it does not watch the screen.
+        // NIMRA only acts on explicit voice commands; it does not silently watch the screen.
     }
 
     @Override
@@ -54,6 +58,13 @@ public class NimraAccessibilityService extends AccessibilityService {
 
     public boolean notifications() {
         return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+    }
+
+    public boolean lockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+        }
+        return false;
     }
 
     /** down = true shows content further down the page. */
@@ -92,6 +103,34 @@ public class NimraAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    public boolean clickFirstSearchResult() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return false;
+        }
+        return findAndClickFirstContent(root, 0);
+    }
+
+    private boolean findAndClickFirstContent(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 8) {
+            return false;
+        }
+        CharSequence desc = node.getContentDescription();
+        CharSequence txt = node.getText();
+        if (node.isClickable() && depth >= 2) {
+            String s = (desc != null ? desc.toString() : "") + " " + (txt != null ? txt.toString() : "");
+            if (s.trim().length() > 18) {
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (findAndClickFirstContent(node.getChild(i), depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean typeText(String text) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
@@ -104,5 +143,35 @@ public class NimraAccessibilityService extends AccessibilityService {
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
         return focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+    }
+
+    /** Reads visible accessible screen text on explicit user request only. */
+    public String readScreenText(int maxChars) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        collectText(root, sb, maxChars, 0);
+        return sb.toString().trim();
+    }
+
+    private void collectText(AccessibilityNodeInfo node, StringBuilder sb, int maxChars, int depth) {
+        if (node == null || depth > 10 || sb.length() >= maxChars) {
+            return;
+        }
+        CharSequence t = node.getText();
+        if (t != null) {
+            String s = t.toString().trim();
+            if (!s.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append(". ");
+                }
+                sb.append(s);
+            }
+        }
+        for (int i = 0; i < node.getChildCount() && sb.length() < maxChars; i++) {
+            collectText(node.getChild(i), sb, maxChars, depth + 1);
+        }
     }
 }

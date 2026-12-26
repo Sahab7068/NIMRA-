@@ -1,6 +1,7 @@
 package com.nimra.ai;
 
 import android.Manifest;
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,10 +12,13 @@ import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
+import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.Settings;
 
 import androidx.core.content.ContextCompat;
+
+import com.nimra.ai.pilot.AutopilotPlanner;
 
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
@@ -23,11 +27,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Fast on-device commands. Anything not matched here goes to Gemini.
- * Sensitive actions (calls) are returned with an approval prompt instead of running.
+ * Fast on-device Pilot Mode command router.
+ * - Supports Hindi, English, and Hinglish commands.
+ * - Respects Android lock screen (never bypasses PIN/pattern/biometrics).
+ * - Sensitive actions (calls, messages, purchases, deletes) return an approval prompt.
+ * - Anything not matched locally passes through to SmartAiRouter (Local-first -> Cloud with consent).
  */
 public final class CommandRouter {
 
@@ -35,28 +43,56 @@ public final class CommandRouter {
         public final boolean handled;
         public final String reply;
         public final boolean stopService;
+        public final boolean needsUnlock;
+        public final boolean repeatLast;
+        public final boolean cancelTask;
+        public final boolean pauseTask;
+        public final boolean resumeTask;
         public final Runnable approvalAction;
 
-        private Outcome(boolean handled, String reply, boolean stopService, Runnable approvalAction) {
+        private Outcome(
+                boolean handled,
+                String reply,
+                boolean stopService,
+                boolean needsUnlock,
+                boolean repeatLast,
+                boolean cancelTask,
+                boolean pauseTask,
+                boolean resumeTask,
+                Runnable approvalAction
+        ) {
             this.handled = handled;
             this.reply = reply;
             this.stopService = stopService;
+            this.needsUnlock = needsUnlock;
+            this.repeatLast = repeatLast;
+            this.cancelTask = cancelTask;
+            this.pauseTask = pauseTask;
+            this.resumeTask = resumeTask;
             this.approvalAction = approvalAction;
         }
 
         static Outcome say(String reply) {
-            return new Outcome(true, reply, false, null);
+            return new Outcome(true, reply, false, false, false, false, false, false, null);
         }
 
         static Outcome stop(String reply) {
-            return new Outcome(true, reply, true, null);
+            return new Outcome(true, reply, true, false, false, false, false, false, null);
         }
 
         static Outcome ask(String prompt, Runnable action) {
-            return new Outcome(true, prompt, false, action);
+            return new Outcome(true, prompt, false, false, false, false, false, false, action);
         }
 
-        static final Outcome PASS = new Outcome(false, "", false, null);
+        static Outcome unlockNeeded(String prompt) {
+            return new Outcome(true, prompt, false, true, false, false, false, false, null);
+        }
+
+        static final Outcome REPEAT = new Outcome(true, "", false, false, true, false, false, false, null);
+        static final Outcome CANCEL = new Outcome(true, "Theek hai, task cancel kar diya.", false, false, false, true, false, false, null);
+        static final Outcome PAUSE = new Outcome(true, "Task pause kar diya. Resume bolkar aage badhao.", false, false, false, false, true, false, null);
+        static final Outcome RESUME = new Outcome(true, "Task resume kar rahi hoon.", false, false, false, false, false, true, null);
+        static final Outcome PASS = new Outcome(false, "", false, false, false, false, false, false, null);
     }
 
     private static final Set<String> OPEN_FILLER = new HashSet<>(Arrays.asList(
@@ -64,11 +100,11 @@ public final class CommandRouter {
             "chalu", "please", "the", "my", "ओपन", "खोलो", "खोल", "दो", "करो", "ऐप", "को"));
 
     private static final Set<String> YT_FILLER = new HashSet<>(Arrays.asList(
-            "open", "youtube", "and", "play", "search", "chalao", "chala", "karo", "kholo", "khol",
+            "open", "youtube", "and", "play", "search", "for", "chalao", "chala", "karo", "kholo", "khol",
             "do", "par", "pe", "on", "me", "mein", "ko", "kar", "please", "यूट्यूब", "खोलो", "चलाओ"));
 
     private static final String NO_ACCESS =
-            "Accessibility service chalu nahi hai. App mein Setup dabakar usse on karo.";
+            "Accessibility service chalu nahi hai. Setup mein jakar NIMRA ko allow karein.";
 
     private CommandRouter() {
     }
@@ -77,14 +113,36 @@ public final class CommandRouter {
         String t = raw.toLowerCase(Locale.ROOT).trim();
         int words = t.split("\\s+").length;
 
+        // ---- Control commands (always allowed) ----
         if (any(t, "stop listening", "listening band", "band ho jao", "sunna band", "good night",
                 "goodbye", "बंद हो जाओ", "सुनना बंद")) {
             return Outcome.stop("Theek hai, main band ho rahi hoon. Phir milte hain.");
         }
-        if (words <= 2 && any(t, "stop", "chup", "चुप")) {
+        if (words <= 2 && any(t, "stop", "chup", "quiet", "चुप", "stop speaking")) {
             return Outcome.say("");
         }
+        if (any(t, "repeat", "dobara bolo", "phir se bolo", "दोबारा बोलो", "फिर से बोलो")) {
+            return Outcome.REPEAT;
+        }
+        if (any(t, "cancel task", "task cancel", "task band karo")) {
+            return Outcome.CANCEL;
+        }
+        if (any(t, "pause task", "task pause", "ruk jao")) {
+            return Outcome.PAUSE;
+        }
+        if (any(t, "resume task", "task resume", "aage badho")) {
+            return Outcome.RESUME;
+        }
 
+        // ---- Lock-screen awareness (NEVER bypass Android PIN/pattern/biometric) ----
+        KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        if (km != null && km.isKeyguardLocked() && Prefs.lockScreenSafeOnly(c)
+                && !AutopilotPlanner.isSafeWhenLocked(t)) {
+            return Outcome.unlockNeeded(
+                    "Phone abhi locked hai. Security ke liye pehle apna PIN, pattern ya fingerprint se unlock karein; phir main ye kaam kar dungi.");
+        }
+
+        // ---- Safe hardware/info commands ----
         if (any(t, "torch", "flashlight", "टॉर्च", "फ्लैशलाइट")) {
             boolean off = any(t, " off", "band", "bujha", "बंद", "बुझा");
             return Outcome.say(torch(c, !off));
@@ -124,15 +182,87 @@ public final class CommandRouter {
             return Outcome.say("Aaj " + d + " hai.");
         }
 
+        // ---- Check if Pilot Mode is enabled for device control ----
+        if (!Prefs.pilotEnabled(c)) {
+            return Outcome.PASS;
+        }
+
+        // ---- Destructive / financial safety gate ----
+        if (any(t, "delete important", "send money", "transfer money", "pay ", "buy ", "purchase ", "upi ")) {
+            return Outcome.ask("Ye sensitive action hai. Security ke liye confirm karein — main bina aapki permission ke payment ya delete nahi karungi.", () -> {
+            });
+        }
+
+        // ---- Brightness ----
+        if (any(t, "brightness", "roshni", "ब्राइटनेस")) {
+            if (Settings.System.canWrite(c)) {
+                try {
+                    int cur = Settings.System.getInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+                    int next = any(t, "down", "kam", "decrease", "low", "कम")
+                            ? Math.max(20, cur - 60) : Math.min(255, cur + 60);
+                    Settings.System.putInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, next);
+                    return Outcome.say("Brightness adjust kar di.");
+                } catch (Exception ignored) {
+                    // fall through to display settings
+                }
+            }
+            return launchSettings(c, Settings.ACTION_DISPLAY_SETTINGS,
+                    "Brightness badalne ke liye Display settings khol di.");
+        }
+
+        // ---- Alarm ----
+        if (any(t, "alarm", "अलार्म")) {
+            return setAlarm(c, t);
+        }
+
+        // ---- Settings ----
         if (any(t, "wifi", "wi-fi", "वाईफाई")) {
             return launchSettings(c, Settings.ACTION_WIFI_SETTINGS, "Wi-Fi settings khol di.");
         }
         if (any(t, "bluetooth", "ब्लूटूथ")) {
             return launchSettings(c, Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings khol di.");
         }
+        if (any(t, "open settings", "my settings", "settings kholo", "सेटिंग्स खोलो")) {
+            return launchSettings(c, Settings.ACTION_SETTINGS, "Settings khol di.");
+        }
 
-        // ---- Screen control (Accessibility) ----
-        if (any(t, "peeche jao", "wapas jao", "पीछे जाओ", "वापस जाओ") || (words <= 3 && word(t, "back"))) {
+        // ---- Read Notifications (explicit Notification Access required) ----
+        if (any(t, "read notification", "read my notification", "notification padho", "नोटिफिकेशन पढ़ो")) {
+            NimraNotificationListener nl = NimraNotificationListener.get();
+            if (nl == null) {
+                return Outcome.say("Notification Access abhi off hai. Settings -> Notifications mein permission allow karein.");
+            }
+            List<String> list = nl.getRecentSummaries(4);
+            if (list.isEmpty()) {
+                return Outcome.say("Abhi koi naya notification nahi hai.");
+            }
+            StringBuilder sb = new StringBuilder("Recent notifications: ");
+            for (String item : list) {
+                sb.append(item).append(". ");
+            }
+            return Outcome.say(sb.toString().trim());
+        }
+
+        // ---- Screen Control (Accessibility) ----
+        if (any(t, "read this screen", "read screen", "screen padho", "स्क्रीन पढ़ो")) {
+            NimraAccessibilityService s = NimraAccessibilityService.get();
+            if (s == null) {
+                return Outcome.say(NO_ACCESS);
+            }
+            String screenText = s.readScreenText(380);
+            return Outcome.say(screenText.isEmpty()
+                    ? "Is screen par readable text nahi mila."
+                    : "Screen par likha hai: " + screenText);
+        }
+        if (any(t, "lock my phone", "lock phone", "lock screen", "phone lock")) {
+            NimraAccessibilityService s = NimraAccessibilityService.get();
+            if (s == null) {
+                return Outcome.say(NO_ACCESS);
+            }
+            return Outcome.say(s.lockScreen() ? "Phone lock kar diya." : "Is Android version par lock action supported nahi hai.");
+        }
+        if (any(t, "close the current screen", "close screen", "peeche jao", "wapas jao", "पीछे जाओ", "वापस जाओ")
+                || (words <= 3 && word(t, "back"))) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
                 return Outcome.say(NO_ACCESS);
@@ -140,7 +270,7 @@ public final class CommandRouter {
             s.back();
             return Outcome.say("");
         }
-        if (words <= 3 && (word(t, "home") || any(t, "होम"))) {
+        if (words <= 3 && (word(t, "home") || any(t, "होम")) || any(t, "home screen")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
                 return Outcome.say(NO_ACCESS);
@@ -163,6 +293,15 @@ public final class CommandRouter {
             }
             s.notifications();
             return Outcome.say("");
+        }
+        if (any(t, "first result", "pehla result", "play first", "पहला रिजल्ट")) {
+            NimraAccessibilityService s = NimraAccessibilityService.get();
+            if (s == null) {
+                return Outcome.say(NO_ACCESS);
+            }
+            return Outcome.say(s.clickFirstSearchResult()
+                    ? "Pehla result open kar rahi hoon."
+                    : "Pehla result tap nahi ho paaya. Screen par directly tap karein.");
         }
         boolean scrollWord = any(t, "scroll", "स्क्रॉल");
         boolean shortHindi = words <= 2;
@@ -203,7 +342,12 @@ public final class CommandRouter {
             return Outcome.say(s.typeText(typeText) ? "" : "Typing ke liye koi text box select nahi hai.");
         }
 
-        // ---- Call (needs approval) ----
+        // ---- Send Message (requires explicit approval) ----
+        if (any(t, "send a message to", "send message to", "message bhejo")) {
+            return messageOutcome(c, t);
+        }
+
+        // ---- Call (requires explicit approval) ----
         if (word(t, "call") || any(t, "कॉल", "फोन लगा", "phone lagao", "phone karo")) {
             return callOutcome(c, t);
         }
@@ -222,7 +366,21 @@ public final class CommandRouter {
             } catch (Exception e) {
                 return Outcome.say("YouTube nahi khul paaya.");
             }
-            return Outcome.say("YouTube par " + q + " khol rahi hoon.");
+            return Outcome.say("YouTube par " + q + " search kar rahi hoon.");
+        }
+
+        // ---- Web / Google search intent ----
+        String searchQ = prefixed(raw, "search for ", "search ", "google ");
+        if (searchQ != null && !searchQ.isEmpty()) {
+            Intent i = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=" + Uri.encode(searchQ)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                c.startActivity(i);
+                return Outcome.say(searchQ + " search kar rahi hoon.");
+            } catch (Exception e) {
+                return Outcome.say("Browser nahi khul paaya.");
+            }
         }
 
         // ---- Open app ----
@@ -238,6 +396,53 @@ public final class CommandRouter {
     }
 
     // ------------------------------------------------------------------
+
+    private static Outcome setAlarm(Context c, String t) {
+        Matcher m = Pattern.compile("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|baje|बजे)?", Pattern.CASE_INSENSITIVE).matcher(t);
+        if (!m.find()) {
+            return Outcome.say("Alarm kitne baje ka lagana hai? Jaise: Set an alarm for 7 AM.");
+        }
+        int hour = Integer.parseInt(m.group(1));
+        int min = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+        String ampm = m.group(3) == null ? "" : m.group(3).toLowerCase(Locale.ROOT);
+        if (ampm.equals("pm") && hour < 12) {
+            hour += 12;
+        } else if (ampm.equals("am") && hour == 12) {
+            hour = 0;
+        }
+        hour = Math.max(0, Math.min(23, hour));
+        min = Math.max(0, Math.min(59, min));
+        Intent i = new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, min)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "NIMRA Alarm")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.startActivity(i);
+            return Outcome.say(String.format(Locale.US, "Alarm %02d:%02d ke liye open kar diya.", hour, min));
+        } catch (Exception e) {
+            return Outcome.say("Is phone mein Clock alarm intent supported nahi mila.");
+        }
+    }
+
+    private static Outcome messageOutcome(final Context c, String t) {
+        String contact = t.replaceAll("(?i)(send a message to|send message to|message bhejo|ko|please)", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (contact.isEmpty()) {
+            return Outcome.say("Kisko message bhejna hai?");
+        }
+        String number = findNumber(c, contact);
+        final String target = number != null ? number : "";
+        Runnable action = () -> {
+            Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(target)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        };
+        if (number == null) {
+            return Outcome.ask(contact + " ka number nahi mila. Blank SMS app kholun? Haan ya na bolo.", action);
+        }
+        return Outcome.ask(contact + " ko message app kholun? Haan ya na bolo.", action);
+    }
 
     private static Outcome callOutcome(final Context c, String t) {
         String name = t.replaceAll("(?i)\\b(call|phone|karo|kar|do|ko|lagao|dial|please)\\b", " ")
@@ -257,7 +462,7 @@ public final class CommandRouter {
                         == PackageManager.PERMISSION_GRANTED;
                 return Outcome.say(hasPerm
                         ? name + " naam ka contact nahi mila."
-                        : "Contacts ki permission chahiye. App mein Setup se de do.");
+                        : "Contacts ki permission chahiye. Setup se allow karein.");
             }
         }
         final boolean canCall = ContextCompat.checkSelfPermission(c, Manifest.permission.CALL_PHONE)
@@ -319,7 +524,7 @@ public final class CommandRouter {
             }
         }
         if (best == null) {
-            return Outcome.say(name + " naam ka app nahi mila.");
+            return Outcome.say(name + " naam ka app installed nahi mila.");
         }
         Intent li = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
         if (li == null) {
@@ -367,7 +572,7 @@ public final class CommandRouter {
         if (s != null && !s.isEmpty()) {
             return s;
         }
-        java.util.regex.Matcher m = Pattern
+        Matcher m = Pattern
                 .compile("^(.+?)\\s+(par|pe|पर)\\s+(click|tap|dabao|क्लिक|दबाओ).*$").matcher(t);
         if (m.matches()) {
             return m.group(1).trim();
@@ -375,7 +580,6 @@ public final class CommandRouter {
         return null;
     }
 
-    /** Returns the text after one of the prefixes (case-insensitive), or null. */
     private static String prefixed(String raw, String... prefixes) {
         String lower = raw.toLowerCase(Locale.ROOT);
         for (String p : prefixes) {

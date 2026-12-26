@@ -1,18 +1,21 @@
 package com.nimra.ai;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Text-to-speech with a female voice where the phone offers one. */
+/** Configurable Text-to-Speech with voice picker, rate, pitch, volume, interrupt, and repeat. */
 public class TtsSpeaker {
 
     private final Context context;
@@ -24,6 +27,7 @@ public class TtsSpeaker {
     private boolean failed = false;
     private String queuedText;
     private Runnable queuedDone;
+    private String lastSpoken = "";
     private int counter = 0;
 
     public TtsSpeaker(Context ctx) {
@@ -71,7 +75,39 @@ public class TtsSpeaker {
         }
     }
 
+    public List<String> getAvailableVoiceNames() {
+        List<String> names = new ArrayList<>();
+        if (!ready || tts == null) {
+            return names;
+        }
+        try {
+            Set<Voice> voices = tts.getVoices();
+            if (voices != null) {
+                for (Voice v : voices) {
+                    String lang = v.getLocale().getLanguage();
+                    if ("hi".equals(lang) || "en".equals(lang)) {
+                        names.add(v.getName());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // empty
+        }
+        return names;
+    }
+
+    public void repeatLast(Runnable onDone) {
+        if (lastSpoken != null && !lastSpoken.isEmpty()) {
+            speak(lastSpoken, onDone);
+        } else {
+            speak("Abhi maine kuch nahi bola hai.", onDone);
+        }
+    }
+
     public void speak(String text, Runnable onDone) {
+        if (text != null && !text.trim().isEmpty()) {
+            lastSpoken = text;
+        }
         if (failed) {
             if (onDone != null) {
                 main.post(onDone);
@@ -89,13 +125,32 @@ public class TtsSpeaker {
         }
         applyVoice(text);
         tts.setSpeechRate(Prefs.speechRate(context));
-        int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+        tts.setPitch(Prefs.speechPitch(context));
+        Bundle params = new Bundle();
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Prefs.ttsVolume(context));
+        int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, id);
         if (result != TextToSpeech.SUCCESS) {
             finish(id);
         }
     }
 
     private void applyVoice(String text) {
+        String custom = Prefs.ttsVoiceName(context);
+        if (!custom.isEmpty()) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (v.getName().equals(custom)) {
+                            tts.setVoice(v);
+                            return;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // fall back
+            }
+        }
         Locale loc = hasDevanagari(text) ? new Locale("hi", "IN") : new Locale("en", "IN");
         int r = tts.setLanguage(loc);
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -115,11 +170,14 @@ public class TtsSpeaker {
                 }
             }
         } catch (Exception ignored) {
-            // keep the default voice
+            // keep default
         }
     }
 
     private static boolean hasDevanagari(String s) {
+        if (s == null) {
+            return false;
+        }
         for (int i = 0; i < s.length(); i++) {
             char ch = s.charAt(i);
             if (ch >= '\u0900' && ch <= '\u097F') {

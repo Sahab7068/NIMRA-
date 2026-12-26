@@ -3,6 +3,7 @@
     <style name="Theme.Nimra" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/cyan</item>
         <item name="colorSecondary">@color/violet</item>
+        <item name="colorSurface">@color/nimra_surface</item>
         <item name="android:windowBackground">@color/nimra_bg</item>
         <item name="android:statusBarColor">@color/nimra_bg</item>
         <item name="android:navigationBarColor">@color/nimra_bg</item>
@@ -11,6 +12,20 @@
     <style name="NimraOutline" parent="Widget.Material3.Button.OutlinedButton">
         <item name="strokeColor">@color/cyan</item>
         <item name="android:textColor">@color/cyan</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="NimraPrimary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/cyan</item>
+        <item name="android:textColor">@color/nimra_bg</item>
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">20dp</item>
+    </style>
+
+    <style name="NimraDanger" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/rose</item>
+        <item name="android:textColor">@color/rose</item>
+        <item name="cornerRadius">16dp</item>
     </style>
 </resources>
