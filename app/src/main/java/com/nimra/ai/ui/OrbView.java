@@ -2,64 +2,69 @@ package com.nimra.ai.ui;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.SweepGradient;
-import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 import com.nimra.ai.NimraState;
-import com.nimra.ai.R;
 
 import java.util.Random;
 
 /**
- * Interactive 3D perspective-projected holographic NIMRA AI Avatar.
- * Features:
- * - Generated 3D holographic neural sphere core (`img_holo_avatar`)
- * - Real 3D rotating latitude/longitude wireframe globe with depth attenuation
- * - 3 independently tilted gyroscope orbital rings with orbiting photon nodes
- * - Floating 3D particle cloud reacting to live microphone RMS level
- * - Touch-drag 3D parallax tilt that smoothly springs back
+ * Full-screen interactive 3-mode holographic NIMRA AI centerpiece matching the sleek dashboard look:
+ * 1. NEURAL_ORB — Organic undulating 3D particle cloud + inner neural filaments + radial tick ring.
+ * 2. WEB_ORB    — Glowing interconnected 3D web/mesh sphere + bright node dots + radial tick ring.
+ * 3. HUMANOID   — Full-screen 3D dotted holographic humanoid bust with fiery neural core & plasma arcs.
+ *
+ * Dynamically adapts in real time to any of the 7 ThemePreset.AccentColor swatches and live mic RMS.
  */
 public class OrbView extends View {
 
-    private static final int CYAN = 0xFF00E5FF;
-    private static final int VIOLET = 0xFFB24DFF;
-    private static final int EMERALD = 0xFF00F5A0;
-    private static final int BLUE = 0xFF3D6DFF;
-    private static final int PARTICLE_COUNT = 34;
+    private static final int NEURAL_PARTICLES = 1100;
+    private static final int WEB_NODES = 68;
+    private static final int TICKS = 96;
 
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint wirePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint nodePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint coreRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint scanPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Path clipPath = new Path();
-    private final RectF dstRect = new RectF();
+    private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
 
-    private final float[] pTheta = new float[PARTICLE_COUNT];
-    private final float[] pPhi = new float[PARTICLE_COUNT];
-    private final float[] pDist = new float[PARTICLE_COUNT];
-    private final float[] pSpeed = new float[PARTICLE_COUNT];
-    private final float[] pSize = new float[PARTICLE_COUNT];
+    // Precomputed unit sphere points for Neural Orb
+    private final float[] nX = new float[NEURAL_PARTICLES];
+    private final float[] nY = new float[NEURAL_PARTICLES];
+    private final float[] nZ = new float[NEURAL_PARTICLES];
+    private final float[] nSeed = new float[NEURAL_PARTICLES];
 
-    private Bitmap avatarBitmap;
+    // Precomputed geodesic points for Web Orb
+    private final float[] wX = new float[WEB_NODES];
+    private final float[] wY = new float[WEB_NODES];
+    private final float[] wZ = new float[WEB_NODES];
+
+    // Precomputed ambient dust for Humanoid
+    private final float[] dustX = new float[140];
+    private final float[] dustY = new float[140];
+    private final float[] dustPhase = new float[140];
+
+    // Projected cache for Web Orb edges
+    private final float[] pX = new float[WEB_NODES];
+    private final float[] pY = new float[WEB_NODES];
+    private final float[] pZ = new float[WEB_NODES];
+
+    private ThemePreset.LookMode lookMode = ThemePreset.LookMode.NEURAL_ORB;
+    private ThemePreset.AccentColor accent = ThemePreset.AccentColor.ARC_CYAN;
     private AssistantState state = AssistantState.IDLE;
     private boolean active = false;
-    private float angle = 0f;
+
+    private float rotY = 0f;
     private float time = 0f;
     private float level = 0f;
     private float tiltX = 0f;
@@ -77,32 +82,52 @@ public class OrbView extends View {
 
     public OrbView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        wirePaint.setStyle(Paint.Style.STROKE);
-        wirePaint.setStrokeCap(Paint.Cap.ROUND);
-        ringPaint.setStyle(Paint.Style.STROKE);
-        ringPaint.setStrokeCap(Paint.Cap.ROUND);
-        coreRimPaint.setStyle(Paint.Style.STROKE);
-        nodePaint.setStyle(Paint.Style.FILL);
-        scanPaint.setStyle(Paint.Style.STROKE);
-        scanPaint.setStrokeWidth(1.5f);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        textPaint.setColor(0xFFFFFFFF);
-        textPaint.setShadowLayer(12f, 0f, 0f, CYAN);
+        dotPaint.setStyle(Paint.Style.FILL);
+        linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeCap(Paint.Cap.ROUND);
+        tickPaint.setStyle(Paint.Style.STROKE);
+        tickPaint.setStrokeCap(Paint.Cap.ROUND);
+        tickPaint.setStrokeWidth(2.2f);
+        corePaint.setStyle(Paint.Style.FILL);
 
-        Random rng = new Random(42L);
-        for (int i = 0; i < PARTICLE_COUNT; i++) {
-            pTheta[i] = rng.nextFloat() * (float) (Math.PI * 2.0);
-            pPhi[i] = (rng.nextFloat() - 0.5f) * (float) Math.PI;
-            pDist[i] = 0.68f + rng.nextFloat() * 0.34f;
-            pSpeed[i] = (rng.nextBoolean() ? 1f : -1f) * (0.25f + rng.nextFloat() * 0.65f);
-            pSize[i] = 1.6f + rng.nextFloat() * 3.0f;
+        Random rng = new Random(1337L);
+        for (int i = 0; i < NEURAL_PARTICLES; i++) {
+            // Fibonacci-biased random shell for smooth organic plasma look
+            float u = rng.nextFloat();
+            float v = rng.nextFloat();
+            float theta = (float) (2.0 * Math.PI * u);
+            float phi = (float) Math.acos(2.0 * v - 1.0);
+            float rad = 0.72f + 0.28f * (float) Math.pow(rng.nextFloat(), 0.35);
+            nX[i] = (float) (rad * Math.sin(phi) * Math.cos(theta));
+            nY[i] = (float) (rad * Math.cos(phi));
+            nZ[i] = (float) (rad * Math.sin(phi) * Math.sin(theta));
+            nSeed[i] = rng.nextFloat() * 100f;
         }
-        try {
-            avatarBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.img_holo_avatar);
-        } catch (Exception ignored) {
-            avatarBitmap = null;
+
+        // Fibonacci lattice for crisp Web Orb
+        double golden = Math.PI * (3.0 - Math.sqrt(5.0));
+        for (int i = 0; i < WEB_NODES; i++) {
+            float y = 1f - (i / (float) (WEB_NODES - 1)) * 2f;
+            float rad = (float) Math.sqrt(Math.max(0f, 1f - y * y));
+            double theta = golden * i;
+            float jitter = 0.80f + rng.nextFloat() * 0.28f;
+            wX[i] = (float) (Math.cos(theta) * rad) * jitter;
+            wY[i] = y * jitter;
+            wZ[i] = (float) (Math.sin(theta) * rad) * jitter;
         }
+
+        for (int i = 0; i < dustX.length; i++) {
+            dustX[i] = (rng.nextFloat() - 0.5f) * 2f;
+            dustY[i] = (rng.nextFloat() - 0.5f) * 2f;
+            dustPhase[i] = rng.nextFloat() * 6.28f;
+        }
+    }
+
+    public void setLookAndAccent(ThemePreset.LookMode mode, ThemePreset.AccentColor color) {
+        this.lookMode = mode;
+        this.accent = color;
+        rebuildShaders(getWidth(), getHeight());
+        invalidate();
     }
 
     public void setState(AssistantState newState, boolean isActive) {
@@ -124,8 +149,8 @@ public class OrbView extends View {
                 if (Math.hypot(dx, dy) > 18f) {
                     dragged = true;
                 }
-                targetTiltY = Math.max(-0.55f, Math.min(0.55f, dx / 220f));
-                targetTiltX = Math.max(-0.55f, Math.min(0.55f, dy / 220f));
+                targetTiltY = Math.max(-0.55f, Math.min(0.55f, dx / 260f));
+                targetTiltX = Math.max(-0.45f, Math.min(0.45f, dy / 260f));
                 return true;
             case MotionEvent.ACTION_UP:
                 targetTiltX = 0f;
@@ -151,13 +176,22 @@ public class OrbView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        float r = Math.min(w, h) / 2f * 0.94f;
-        glowPaint.setShader(new RadialGradient(w / 2f, h / 2f, r * 1.05f,
-                new int[]{0x8800E5FF, 0x3A7B4DFF, 0x1A0066FF, 0x00000000},
-                new float[]{0.18f, 0.48f, 0.76f, 1f}, Shader.TileMode.CLAMP));
-        coreRimPaint.setShader(new SweepGradient(w / 2f, h / 2f,
-                new int[]{CYAN, VIOLET, EMERALD, BLUE, CYAN}, null));
-        textPaint.setTextSize(r * 0.25f);
+        rebuildShaders(w, h);
+    }
+
+    private void rebuildShaders(int w, int h) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        float cx = w / 2f;
+        float cy = lookMode == ThemePreset.LookMode.HUMANOID ? h * 0.44f : h * 0.46f;
+        float r = Math.min(w, h) * 0.52f;
+        glowPaint.setShader(new RadialGradient(cx, cy, r,
+                new int[]{accent.withAlpha(110), accent.withAlpha(38), Color.TRANSPARENT},
+                new float[]{0.0f, 0.52f, 1.0f}, Shader.TileMode.CLAMP));
+        corePaint.setShader(new RadialGradient(cx, cy, r * 0.34f,
+                new int[]{0xFFFFFFFF, accent.secondaryWithAlpha(220), accent.withAlpha(110), Color.TRANSPARENT},
+                new float[]{0.0f, 0.16f, 0.48f, 1.0f}, Shader.TileMode.CLAMP));
     }
 
     @Override
@@ -171,20 +205,20 @@ public class OrbView extends View {
             float speed;
             switch (state) {
                 case LISTENING:
-                    speed = 0.024f;
+                    speed = 0.018f;
                     break;
                 case THINKING:
-                    speed = 0.062f;
+                    speed = 0.042f;
                     break;
                 case SPEAKING:
-                    speed = 0.036f;
+                    speed = 0.026f;
                     break;
                 default:
-                    speed = 0.012f;
+                    speed = 0.008f;
                     break;
             }
-            angle += speed;
-            time += 0.055f;
+            rotY += speed;
+            time += 0.045f;
             level += (NimraState.getLevel() - level) * 0.24f;
             tiltX += (targetTiltX - tiltX) * 0.14f;
             tiltY += (targetTiltY - tiltY) * 0.14f;
@@ -210,242 +244,295 @@ public class OrbView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
+        float energy = computeEnergy();
+        if (lookMode == ThemePreset.LookMode.HUMANOID) {
+            drawHumanoid(canvas, w, h, energy);
+        } else if (lookMode == ThemePreset.LookMode.WEB_ORB) {
+            drawWebOrb(canvas, w, h, energy);
+        } else {
+            drawNeuralOrb(canvas, w, h, energy);
+        }
+    }
+
+    private float computeEnergy() {
+        float pulse = (float) (0.5 + 0.5 * Math.sin(time * (state == AssistantState.SPEAKING ? 3.8f : 1.7f)));
+        if (state == AssistantState.LISTENING) {
+            return 0.35f + Math.min(0.65f, level * 1.1f);
+        }
+        if (state == AssistantState.SPEAKING) {
+            return 0.45f + 0.55f * pulse;
+        }
+        if (state == AssistantState.THINKING) {
+            return 0.50f + 0.30f * pulse;
+        }
+        return active ? 0.28f + 0.14f * pulse : 0.18f + 0.08f * pulse;
+    }
+
+    private void drawTickRing(Canvas canvas, float cx, float cy, float ringR, float energy) {
+        for (int i = 0; i < TICKS; i++) {
+            float a = (float) (2.0 * Math.PI * i / TICKS) + rotY * 0.15f;
+            float wave = (float) Math.sin(a * 6f - time * 2.2f) * 0.5f + 0.5f;
+            float inner = ringR - (i % 4 == 0 ? 7f : 4f);
+            float outer = ringR + (4f + energy * wave * 12f);
+            int alpha = (int) (45 + 115 * wave * (0.45f + 0.55f * energy));
+            tickPaint.setColor(accent.withAlpha(Math.min(220, alpha)));
+            canvas.drawLine(
+                    cx + (float) Math.cos(a) * inner,
+                    cy + (float) Math.sin(a) * inner,
+                    cx + (float) Math.cos(a) * outer,
+                    cy + (float) Math.sin(a) * outer,
+                    tickPaint
+            );
+        }
+    }
+
+    /** Mode 1: Undulating organic 3D particle cloud + inner neural tendrils (Screenshot 5 style). */
+    private void drawNeuralOrb(Canvas canvas, float w, float h, float energy) {
         float cx = w / 2f;
-        float cy = h / 2f;
-        float r = Math.min(w, h) / 2f * 0.90f;
-        float masterAlpha = active ? 1.0f : 0.72f;
+        float cy = h * 0.46f;
+        float baseR = Math.min(w, h) * 0.30f;
 
-        float pulse = (float) (0.5 + 0.5 * Math.sin(time * (state == AssistantState.SPEAKING ? 3.2f : 1.7f)));
-        float voiceBoost = state == AssistantState.LISTENING ? level * 0.16f
-                : state == AssistantState.SPEAKING ? (0.06f + 0.08f * pulse)
-                : 0.02f * pulse;
+        // Ambient glow behind orb
+        canvas.drawCircle(cx, cy, baseR * 1.65f, glowPaint);
 
-        // 1. Volumetric outer aura
-        glowPaint.setAlpha((int) (255 * masterAlpha));
-        canvas.drawCircle(cx, cy, r * (1.02f + voiceBoost * 0.4f), glowPaint);
+        // Sleek circular radial tick dial
+        drawTickRing(canvas, cx, cy, baseR * 1.38f, energy);
 
-        // 2. Holographic base projection ellipse beneath avatar (3D floor illusion)
-        drawProjectionBase(canvas, cx, cy + r * 0.78f, r * 0.68f, masterAlpha);
-
-        // 3. Back particles (depth < 0)
-        drawParticles3D(canvas, cx, cy, r, false, masterAlpha);
-
-        // 4. Generated 3D holographic core sphere image clipped to circular prism
-        float coreR = r * (0.44f + voiceBoost * 0.25f);
-        canvas.save();
-        clipPath.reset();
-        clipPath.addCircle(cx, cy, coreR, Path.Direction.CW);
-        canvas.clipPath(clipPath);
-        if (avatarBitmap != null) {
-            float imgScale = coreR * 2.25f;
-            float px = tiltY * 14f;
-            float py = tiltX * 14f;
-            dstRect.set(cx - imgScale / 2f + px, cy - imgScale / 2f + py,
-                    cx + imgScale / 2f + px, cy + imgScale / 2f + py);
-            bitmapPaint.setAlpha((int) (235 * masterAlpha));
-            canvas.save();
-            canvas.rotate((float) Math.toDegrees(angle * 0.35f), cx, cy);
-            canvas.drawBitmap(avatarBitmap, null, dstRect, bitmapPaint);
-            canvas.restore();
-        }
-        // Subtle animated horizontal scanlines across hologram core
-        float scanOffset = (time * 28f) % 10f;
-        scanPaint.setColor(state == AssistantState.THINKING ? VIOLET : CYAN);
-        scanPaint.setAlpha((int) (36 * masterAlpha));
-        for (float sy = cy - coreR + scanOffset; sy < cy + coreR; sy += 10f) {
-            canvas.drawLine(cx - coreR, sy, cx + coreR, sy, scanPaint);
-        }
-        canvas.restore();
-
-        // 5. Rotating rainbow-cyan prism rim on core
-        coreRimPaint.setStrokeWidth(Math.max(2.5f, r * 0.022f));
-        coreRimPaint.setAlpha((int) (235 * masterAlpha));
-        canvas.save();
-        canvas.rotate((float) Math.toDegrees(angle * 1.4f), cx, cy);
-        canvas.drawCircle(cx, cy, coreR, coreRimPaint);
-        canvas.restore();
-
-        // 6. True 3D wireframe latitude/longitude geodesic globe around core
-        drawWireframeGlobe3D(canvas, cx, cy, r * (0.56f + voiceBoost * 0.18f), masterAlpha);
-
-        // 7. Three independently tilted 3D gyroscope rings + photon nodes
-        int c1 = state == AssistantState.THINKING ? VIOLET : CYAN;
-        int c2 = state == AssistantState.SPEAKING ? EMERALD : VIOLET;
-        drawOrbitalRing3D(canvas, cx, cy, r * (0.72f + voiceBoost * 0.12f),
-                0.42f + tiltX, angle * 1.15f + tiltY, angle * 0.6f, c1, r * 0.018f, masterAlpha);
-        drawOrbitalRing3D(canvas, cx, cy, r * (0.83f + voiceBoost * 0.14f),
-                -0.68f + tiltX, -angle * 0.9f + tiltY, -angle * 0.8f, c2, r * 0.015f, masterAlpha);
-        drawOrbitalRing3D(canvas, cx, cy, r * (0.94f + voiceBoost * 0.09f),
-                1.08f + tiltX * 0.8f, angle * 0.55f + tiltY * 0.8f, angle * 1.25f, BLUE, r * 0.011f, masterAlpha * 0.85f);
-
-        // 8. Front particles (depth >= 0)
-        drawParticles3D(canvas, cx, cy, r, true, masterAlpha);
-
-        // 9. Crisp glowing center "N"
-        textPaint.setAlpha((int) (255 * masterAlpha));
-        float textY = cy - (textPaint.ascent() + textPaint.descent()) / 2f;
-        canvas.drawText("N", cx, textY, textPaint);
-    }
-
-    private void drawProjectionBase(Canvas canvas, float cx, float cy, float rx, float masterAlpha) {
-        float ry = rx * 0.18f;
-        ringPaint.setStyle(Paint.Style.STROKE);
-        for (int i = 0; i < 3; i++) {
-            float factor = 0.55f + i * 0.24f;
-            ringPaint.setColor(i == 1 ? VIOLET : CYAN);
-            ringPaint.setStrokeWidth(i == 0 ? 2.6f : 1.3f);
-            ringPaint.setAlpha((int) ((110 - i * 32) * masterAlpha));
-            dstRect.set(cx - rx * factor, cy - ry * factor, cx + rx * factor, cy + ry * factor);
-            canvas.drawOval(dstRect, ringPaint);
-        }
-    }
-
-    private void drawWireframeGlobe3D(Canvas canvas, float cx, float cy, float radius, float masterAlpha) {
-        float rx = 0.35f + tiltX;
-        float ry = angle + tiltY;
-        wirePaint.setStrokeWidth(1.5f);
-        wirePaint.setColor(state == AssistantState.THINKING ? VIOLET : CYAN);
-        int segments = 28;
-        // 3 longitude meridians
-        for (int m = 0; m < 3; m++) {
-            float lon = (float) (m * Math.PI / 3.0);
-            float prevX = 0f;
-            float prevY = 0f;
-            boolean hasPrev = false;
-            for (int i = 0; i <= segments; i++) {
-                float lat = (float) (-Math.PI / 2.0 + Math.PI * i / segments);
-                float[] pt = project3D(
-                        (float) (Math.cos(lat) * Math.cos(lon)),
-                        (float) Math.sin(lat),
-                        (float) (Math.cos(lat) * Math.sin(lon)),
-                        rx, ry, radius
-                );
-                if (hasPrev) {
-                    float depth = (pt[2] + 1f) * 0.5f;
-                    wirePaint.setAlpha((int) ((24 + depth * 110) * masterAlpha));
-                    canvas.drawLine(cx + prevX, cy + prevY, cx + pt[0], cy + pt[1], wirePaint);
+        // Inner neural filaments
+        linePaint.setStrokeWidth(1.25f);
+        for (int k = 0; k < 22; k++) {
+            float f1 = time * 0.8f + k * 0.55f;
+            path.reset();
+            for (int s = 0; s <= 12; s++) {
+                float u = s / 12f;
+                float ang = f1 + u * 3.14f;
+                float rr = baseR * (0.15f + 0.68f * (float) Math.sin(u * Math.PI))
+                        * (0.85f + 0.25f * (float) Math.sin(time * 2f + k + u * 5f));
+                float px = cx + (float) Math.cos(ang + tiltY) * rr;
+                float py = cy + (float) Math.sin(ang * 1.2f + k) * rr * 0.78f;
+                if (s == 0) {
+                    path.moveTo(px, py);
+                } else {
+                    path.lineTo(px, py);
                 }
-                prevX = pt[0];
-                prevY = pt[1];
-                hasPrev = true;
             }
+            linePaint.setColor(k % 3 == 0 ? accent.secondaryWithAlpha(85) : accent.withAlpha(70));
+            canvas.drawPath(path, linePaint);
         }
-        // Equator + 2 latitude rings
-        float[] lats = {-0.55f, 0f, 0.55f};
-        for (float lat : lats) {
-            float prevX = 0f;
-            float prevY = 0f;
-            boolean hasPrev = false;
-            for (int i = 0; i <= segments; i++) {
-                float lon = (float) (Math.PI * 2.0 * i / segments);
-                float[] pt = project3D(
-                        (float) (Math.cos(lat) * Math.cos(lon)),
-                        (float) Math.sin(lat),
-                        (float) (Math.cos(lat) * Math.sin(lon)),
-                        rx, ry, radius
-                );
-                if (hasPrev) {
-                    float depth = (pt[2] + 1f) * 0.5f;
-                    wirePaint.setAlpha((int) ((22 + depth * 95) * masterAlpha));
-                    canvas.drawLine(cx + prevX, cy + prevY, cx + pt[0], cy + pt[1], wirePaint);
+
+        // Organic displaced 3D particle shell
+        float rx = 0.25f + tiltX;
+        float ry = rotY + tiltY;
+        float cosX = (float) Math.cos(rx);
+        float sinX = (float) Math.sin(rx);
+        float cosY = (float) Math.cos(ry);
+        float sinY = (float) Math.sin(ry);
+        float wobbleAmp = 0.14f + energy * 0.14f;
+
+        for (int i = 0; i < NEURAL_PARTICLES; i++) {
+            float ox = nX[i];
+            float oy = nY[i];
+            float oz = nZ[i];
+            float wave = (float) Math.sin(ox * 3.6f + time * 1.5f)
+                    * (float) Math.cos(oy * 3.2f - time * 1.2f)
+                    + 0.45f * (float) Math.sin(oz * 4.1f + time * 1.8f + nSeed[i] * 0.05f);
+            float disp = 1f + wave * wobbleAmp;
+
+            float x = ox * disp;
+            float y = oy * disp;
+            float z = oz * disp;
+
+            float y1 = y * cosX - z * sinX;
+            float z1 = y * sinX + z * cosX;
+            float x2 = x * cosY + z1 * sinY;
+            float z2 = -x * sinY + z1 * cosY;
+
+            float persp = 3.0f / (3.0f - z2);
+            float sx = cx + x2 * baseR * persp;
+            float sy = cy + y1 * baseR * persp;
+
+            float rim = (float) Math.abs(x2 * x2 + y1 * y1);
+            float depth = (z2 + 1.2f) * 0.45f;
+            int alpha = (int) Math.min(255, Math.max(25, (65 + depth * 125 + rim * 70) * (0.75f + 0.35f * energy)));
+            dotPaint.setColor(i % 9 == 0 ? accent.secondaryWithAlpha(alpha) : accent.withAlpha(alpha));
+            float sz = (1.3f + 1.9f * depth) * (0.9f + energy * 0.25f);
+            canvas.drawCircle(sx, sy, sz, dotPaint);
+        }
+    }
+
+    /** Mode 2: Electric 3D interconnected wireframe web sphere (Screenshot 2 style). */
+    private void drawWebOrb(Canvas canvas, float w, float h, float energy) {
+        float cx = w / 2f;
+        float cy = h * 0.46f;
+        float baseR = Math.min(w, h) * 0.33f;
+
+        canvas.drawCircle(cx, cy, baseR * 1.5f, glowPaint);
+        drawTickRing(canvas, cx, cy, baseR * 1.28f, energy);
+
+        float rx = 0.22f + tiltX;
+        float ry = rotY + tiltY;
+        float cosX = (float) Math.cos(rx);
+        float sinX = (float) Math.sin(rx);
+        float cosY = (float) Math.cos(ry);
+        float sinY = (float) Math.sin(ry);
+
+        for (int i = 0; i < WEB_NODES; i++) {
+            float wave = 0.86f + 0.22f * (float) Math.sin(time * 2.1f + i * 0.45f) * (0.5f + energy);
+            float x = wX[i] * wave;
+            float y = wY[i] * wave;
+            float z = wZ[i] * wave;
+
+            float y1 = y * cosX - z * sinX;
+            float z1 = y * sinX + z * cosX;
+            float x2 = x * cosY + z1 * sinY;
+            float z2 = -x * sinY + z1 * cosY;
+
+            float persp = 3.2f / (3.2f - z2);
+            pX[i] = cx + x2 * baseR * persp;
+            pY[i] = cy + y1 * baseR * persp;
+            pZ[i] = z2;
+        }
+
+        // Draw luminous organic web links
+        float maxDist = baseR * 0.68f;
+        linePaint.setStrokeWidth(1.8f);
+        for (int i = 0; i < WEB_NODES; i++) {
+            for (int j = i + 1; j < WEB_NODES; j++) {
+                float dx = pX[i] - pX[j];
+                float dy = pY[i] - pY[j];
+                float d = (float) Math.hypot(dx, dy);
+                if (d < maxDist) {
+                    float factor = 1f - (d / maxDist);
+                    float depth = ((pZ[i] + pZ[j]) * 0.5f + 1.1f) * 0.45f;
+                    int alpha = (int) Math.min(230, factor * (75 + depth * 155) * (0.7f + 0.45f * energy));
+                    linePaint.setColor((i + j) % 4 == 0
+                            ? accent.secondaryWithAlpha(alpha)
+                            : accent.withAlpha(alpha));
+                    canvas.drawLine(pX[i], pY[i], pX[j], pY[j], linePaint);
                 }
-                prevX = pt[0];
-                prevY = pt[1];
-                hasPrev = true;
             }
         }
-    }
 
-    private void drawOrbitalRing3D(
-            Canvas canvas,
-            float cx,
-            float cy,
-            float radius,
-            float rotX,
-            float rotY,
-            float rotZ,
-            int color,
-            float stroke,
-            float masterAlpha
-    ) {
-        int steps = 56;
-        float prevX = 0f;
-        float prevY = 0f;
-        boolean hasPrev = false;
-        ringPaint.setColor(color);
-        ringPaint.setStrokeWidth(stroke);
-        for (int i = 0; i <= steps; i++) {
-            float theta = (float) (Math.PI * 2.0 * i / steps);
-            float x = (float) Math.cos(theta);
-            float y = 0f;
-            float z = (float) Math.sin(theta);
-
-            // Rotate Z -> X -> Y
-            float xz = (float) (x * Math.cos(rotZ) - y * Math.sin(rotZ));
-            float yz = (float) (x * Math.sin(rotZ) + y * Math.cos(rotZ));
-            float[] pt = project3D(xz, yz, z, rotX, rotY, radius);
-
-            if (hasPrev) {
-                float depth = (pt[2] + 1f) * 0.5f;
-                boolean arcGlow = ((i + (int) (angle * 10)) % 28) < 16;
-                float alpha = (arcGlow ? (0.35f + 0.65f * depth) : (0.10f + 0.18f * depth)) * masterAlpha;
-                ringPaint.setAlpha((int) (255 * Math.min(1f, alpha)));
-                canvas.drawLine(cx + prevX, cy + prevY, cx + pt[0], cy + pt[1], ringPaint);
+        // Bright glowing web intersection nodes
+        for (int i = 0; i < WEB_NODES; i++) {
+            float depth = (pZ[i] + 1.1f) * 0.45f;
+            int alpha = (int) Math.min(255, 95 + depth * 160);
+            dotPaint.setColor(accent.withAlpha(alpha));
+            canvas.drawCircle(pX[i], pY[i], 2.2f + depth * 2.2f, dotPaint);
+            if (i % 4 == 0) {
+                dotPaint.setColor(Color.argb(alpha, 255, 255, 255));
+                canvas.drawCircle(pX[i], pY[i], 1.6f, dotPaint);
             }
-            prevX = pt[0];
-            prevY = pt[1];
-            hasPrev = true;
         }
-        // Bright orbiting photon node on ring
-        float nodeTheta = angle * 2.4f;
-        float nx = (float) Math.cos(nodeTheta);
-        float ny = 0f;
-        float nz = (float) Math.sin(nodeTheta);
-        float nxz = (float) (nx * Math.cos(rotZ) - ny * Math.sin(rotZ));
-        float nyz = (float) (nx * Math.sin(rotZ) + ny * Math.cos(rotZ));
-        float[] npt = project3D(nxz, nyz, nz, rotX, rotY, radius);
-        nodePaint.setColor(0xFFFFFFFF);
-        nodePaint.setAlpha((int) (255 * masterAlpha));
-        canvas.drawCircle(cx + npt[0], cy + npt[1], stroke * 1.9f, nodePaint);
-        nodePaint.setColor(color);
-        nodePaint.setAlpha((int) (130 * masterAlpha));
-        canvas.drawCircle(cx + npt[0], cy + npt[1], stroke * 3.8f, nodePaint);
+
+        // Radiant star core in middle
+        canvas.drawCircle(cx, cy, baseR * (0.36f + energy * 0.14f), corePaint);
     }
 
-    private void drawParticles3D(Canvas canvas, float cx, float cy, float r, boolean frontOnly, float masterAlpha) {
-        for (int i = 0; i < PARTICLE_COUNT; i++) {
-            float theta = pTheta[i] + angle * pSpeed[i];
-            float phi = pPhi[i] + (float) Math.sin(time * 0.5f + i) * 0.08f;
-            float x = (float) (Math.cos(phi) * Math.cos(theta));
-            float y = (float) Math.sin(phi);
-            float z = (float) (Math.cos(phi) * Math.sin(theta));
-            float[] pt = project3D(x, y, z, tiltX, tiltY, r * pDist[i]);
-            boolean isFront = pt[2] >= 0f;
-            if (isFront != frontOnly) {
-                continue;
+    /** Mode 3: Full-screen dotted 3D holographic humanoid bust + neural spark core (Screenshot 3 style). */
+    private void drawHumanoid(Canvas canvas, float w, float h, float energy) {
+        float cx = w / 2f + tiltY * 32f;
+        float topY = h * 0.08f + tiltX * 22f;
+        float headH = h * 0.52f;
+        float centerCoreY = topY + headH * 0.46f;
+
+        // Huge atmospheric glow
+        canvas.drawCircle(cx, centerCoreY, w * 0.68f, glowPaint);
+
+        // Ambient floating particles
+        for (int i = 0; i < dustX.length; i++) {
+            float px = w * 0.5f + dustX[i] * w * 0.52f + (float) Math.sin(time * 0.6f + dustPhase[i]) * 8f;
+            float py = h * 0.42f + dustY[i] * h * 0.44f + (float) Math.cos(time * 0.5f + dustPhase[i]) * 10f;
+            int a = (int) (30 + 60 * (0.5f + 0.5f * Math.sin(time * 1.4f + dustPhase[i])));
+            dotPaint.setColor(i % 4 == 0 ? accent.secondaryWithAlpha(a) : accent.withAlpha(a));
+            canvas.drawCircle(px, py, 1.5f + (i % 3) * 0.8f, dotPaint);
+        }
+
+        // Procedural 3D dotted head + neck + shoulders
+        int rows = 44;
+        for (int r = 0; r < rows; r++) {
+            float t = r / (float) (rows - 1); // 0 crown -> 0.72 chin -> 0.85 neck -> 1.0 shoulders
+            float y = topY + t * h * 0.74f;
+            float halfW;
+            if (t < 0.12f) {
+                halfW = w * 0.30f * (float) Math.sqrt(Math.max(0.05f, t / 0.12f));
+            } else if (t < 0.50f) {
+                float u = (t - 0.12f) / 0.38f;
+                halfW = w * (0.30f + 0.025f * (float) Math.sin(u * Math.PI));
+            } else if (t < 0.73f) {
+                float u = (t - 0.50f) / 0.23f;
+                halfW = w * (0.30f - 0.13f * u * u);
+            } else if (t < 0.84f) {
+                float u = (t - 0.73f) / 0.11f;
+                halfW = w * (0.17f + 0.02f * (float) Math.sin(u * Math.PI));
+            } else {
+                float u = (t - 0.84f) / 0.16f;
+                halfW = w * (0.19f + 0.34f * (float) Math.pow(u, 0.8));
             }
-            float depth = (pt[2] + 1f) * 0.5f;
-            nodePaint.setColor(i % 3 == 0 ? VIOLET : (i % 5 == 0 ? EMERALD : CYAN));
-            nodePaint.setAlpha((int) ((70 + depth * 175) * masterAlpha));
-            canvas.drawCircle(cx + pt[0], cy + pt[1], pSize[i] * (0.7f + 0.55f * depth), nodePaint);
+
+            int cols = 28;
+            for (int c = 0; c <= cols; c++) {
+                float u = (c / (float) cols) * 2f - 1f; // -1..1
+                float angle = u * (float) (Math.PI / 2.0);
+                float x = cx + (float) Math.sin(angle) * halfW;
+                float z = (float) Math.cos(angle);
+                float scanPulse = 0.5f + 0.5f * (float) Math.sin(t * 24f - time * 3.0f);
+                float rimBoost = 1f - z * 0.55f;
+                int alpha = (int) Math.min(255, (45 + 150 * rimBoost + 45 * scanPulse * energy));
+                dotPaint.setColor(t > 0.80f && c % 3 == 0
+                        ? accent.secondaryWithAlpha(alpha)
+                        : accent.withAlpha(alpha));
+                float dotSz = (1.5f + rimBoost * 2.1f) * (0.9f + 0.15f * energy);
+                canvas.drawCircle(x, y, dotSz, dotPaint);
+            }
         }
-    }
 
-    private static float[] project3D(float x, float y, float z, float rotX, float rotY, float scale) {
-        // Rotate around X
-        float cosX = (float) Math.cos(rotX);
-        float sinX = (float) Math.sin(rotX);
-        float y1 = y * cosX - z * sinX;
-        float z1 = y * sinX + z * cosX;
+        // Swirling secondary neural spark burst in the center of the hologram head
+        linePaint.setStrokeWidth(1.3f);
+        float coreR = w * (0.20f + 0.05f * energy);
+        for (int k = 0; k < 24; k++) {
+            float baseA = rotY * 1.4f + k * 0.26f;
+            path.reset();
+            for (int s = 0; s <= 10; s++) {
+                float u = s / 10f;
+                float rr = coreR * u * (0.7f + 0.45f * (float) Math.sin(time * 2.5f + k + u * 4f));
+                float ang = baseA + (float) Math.sin(u * 6f + time * 1.5f + k) * 0.55f;
+                float px = cx + (float) Math.cos(ang) * rr;
+                float py = centerCoreY + (float) Math.sin(ang) * rr;
+                if (s == 0) {
+                    path.moveTo(px, py);
+                } else {
+                    path.lineTo(px, py);
+                }
+            }
+            linePaint.setColor(k % 2 == 0
+                    ? accent.secondaryWithAlpha((int) (130 * (0.65f + 0.35f * energy)))
+                    : accent.withAlpha((int) (95 * (0.65f + 0.35f * energy))));
+            canvas.drawPath(path, linePaint);
+        }
 
-        // Rotate around Y
-        float cosY = (float) Math.cos(rotY);
-        float sinY = (float) Math.sin(rotY);
-        float x2 = x * cosY + z1 * sinY;
-        float z2 = -x * sinY + z1 * cosY;
+        // Sweeping plasma energy arcs along bottom shoulders
+        for (int side = -1; side <= 1; side += 2) {
+            for (int strand = 0; strand < 4; strand++) {
+                path.reset();
+                for (int s = 0; s <= 14; s++) {
+                    float u = s / 14f;
+                    float px = cx + side * (w * 0.14f + u * w * 0.40f);
+                    float py = h * 0.72f - u * h * 0.26f
+                            + (float) Math.sin(u * 5f + time * 2.2f + strand) * 20f;
+                    if (s == 0) {
+                        path.moveTo(px, py);
+                    } else {
+                        path.lineTo(px, py);
+                    }
+                }
+                linePaint.setStrokeWidth(2.0f - strand * 0.35f);
+                linePaint.setColor(accent.secondaryWithAlpha(85 - strand * 16));
+                canvas.drawPath(path, linePaint);
+            }
+        }
 
-        float fov = 3.2f;
-        float perspective = fov / (fov - z2);
-        return new float[]{x2 * scale * perspective, y1 * scale * perspective, z2};
+        // Bright center spark
+        canvas.drawCircle(cx, centerCoreY, w * 0.16f, corePaint);
     }
 }

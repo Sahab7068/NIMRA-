@@ -53,12 +53,13 @@ public class NimraService extends Service implements RecognitionListener {
     public static final String ACTION_STOP = "com.nimra.ai.action.STOP";
     public static final String ACTION_STOP_SPEAKING = "com.nimra.ai.action.STOP_SPEAKING";
     public static final String ACTION_REPEAT = "com.nimra.ai.action.REPEAT";
+    public static final String ACTION_LISTEN_ONCE = "com.nimra.ai.action.LISTEN_ONCE";
     public static final String ACTION_TEXT_COMMAND = "com.nimra.ai.action.TEXT_COMMAND";
     public static final String EXTRA_COMMAND = "extra_command";
 
     private static final String CHANNEL_ID = "nimra_listening";
     private static final int NOTIF_ID = 42;
-    private static final long AWAKE_MS = 12_000L;
+    private static final long AWAKE_MS = 20_000L;
     private static final long APPROVAL_MS = 22_000L;
 
     private static final String[] BUILTIN_WAKE = {
@@ -136,6 +137,17 @@ public class NimraService extends Service implements RecognitionListener {
                 speaker.repeatLast(() -> NimraState.setState(running ? AssistantState.LISTENING : AssistantState.IDLE));
             }
             return START_STICKY;
+        }
+        if (ACTION_LISTEN_ONCE.equals(action)) {
+            awakeUntil = System.currentTimeMillis() + 25_000L;
+            if (running) {
+                busy = false;
+                if (speaker != null) {
+                    speaker.stop();
+                }
+                startListening();
+                return START_STICKY;
+            }
         }
         if (ACTION_TEXT_COMMAND.equals(action) && intent.hasExtra(EXTRA_COMMAND)) {
             String cmd = intent.getStringExtra(EXTRA_COMMAND);
@@ -217,13 +229,14 @@ public class NimraService extends Service implements RecognitionListener {
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             recognizerIntent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             recognizerIntent.putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L);
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 950L);
             recognizerIntent.putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L);
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 750L);
         }
     }
 
@@ -292,12 +305,15 @@ public class NimraService extends Service implements RecognitionListener {
             return;
         }
         errorStreak++;
-        if (error == 12 || error == 13) {
+        if (error == 12 || error == 13 || errorStreak == 3) {
             if (recognizerIntent != null) {
                 recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+                recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN");
             }
         }
-        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
+        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                || error == SpeechRecognizer.ERROR_CLIENT
+                || error == SpeechRecognizer.ERROR_AUDIO) {
             resetRecognizer();
         }
         scheduleRestart(Math.min(5000L, 350L * errorStreak));

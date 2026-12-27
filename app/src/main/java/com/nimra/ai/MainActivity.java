@@ -1,140 +1,137 @@
 package com.nimra.ai;
 
 import android.Manifest;
-import android.app.ActivityManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.LinearGradient;
-import android.graphics.Shader;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.Uri;
-import android.os.BatteryManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.util.Base64;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
-import com.nimra.ai.ai.AiCapability;
-import com.nimra.ai.ai.AiRequest;
-import com.nimra.ai.ai.AiResponse;
-import com.nimra.ai.ai.ProviderConfigStore;
-import com.nimra.ai.ai.ProviderId;
-import com.nimra.ai.ai.SmartAiRouter;
-import com.nimra.ai.core.DiagnosticsLog;
 import com.nimra.ai.memory.MemoryStore;
 import com.nimra.ai.pilot.AutopilotPlanner;
 import com.nimra.ai.ui.AssistantState;
 import com.nimra.ai.ui.OrbView;
-import com.nimra.ai.ui.WaveformView;
+import com.nimra.ai.ui.ThemePreset;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * NIMRA AI Futuristic 3D Holographic Command Center.
- * 5 Tabs: Core, Pilot Mode & Autopilot, Tools (SearXNG / Tabby / Vision), Memory, Config Hub.
+ * Minimal full-screen holographic NIMRA AI Dashboard matching reference screenshots.
+ * - Top bar: NIMRA wordmark + status | Figure (cycle look), Hub (Pilot/Tools/Memory/Config), Sliders (Settings).
+ * - Centerpiece: Live-tinted 3D OrbView (Neural orb / Web orb / Humanoid) with 7 glowing accents.
+ * - Bottom: Greeting / live transcript + quick-action pills + frosted capsule input bar.
+ * - Reliable Voice Pilot Mode: inline SpeechRecognizer + automatic system RecognizerIntent fallback.
  */
-public class MainActivity extends AppCompatActivity implements NimraState.Listener {
+public class MainActivity extends AppCompatActivity implements NimraState.Listener, HubController.Host {
 
-    private OrbView orb;
-    private WaveformView waveform;
-    private TextView stateLabel;
-    private TextView enginePill;
-    private TextView userBubble;
-    private TextView replyBubble;
-    private TextView localAiValue;
-    private TextView cloudAiValue;
-    private TextView sysValue;
-    private TextView netValue;
-    private TextView pilotReadinessText;
-    private TextView autopilotTimelineText;
-    private TextView taskHistoryText;
-    private TextView configSummaryText;
-    private TextView codeOutputText;
-    private TextView visionResultText;
-    private ImageView visionPreview;
-    private MaterialButton btnListen;
-    private EditText quickCommandInput;
-    private EditText autopilotInput;
-    private EditText searchQueryInput;
-    private EditText codePromptInput;
-    private EditText visionPromptInput;
-    private EditText memorySearchInput;
-    private LinearLayout searchResultsContainer;
-    private LinearLayout memoryNotesContainer;
-    private LinearLayout chatHistoryContainer;
     private View rootContainer;
-    private ImageView bgHoloImage;
+    private View bgGlow;
+    private OrbView orb;
+    private View statusDot;
+    private TextView statusSubtitle;
+    private ImageButton btnCycleLook;
+    private ImageButton btnOpenHub;
+    private ImageButton btnSettings;
+    private TextView coreHint;
+    private TextView greetingHeadline;
+    private TextView liveSubLine;
+    private LinearLayout liveActionRow;
+    private LinearLayout inputCapsule;
+    private ImageButton btnBarCamera;
+    private ImageButton btnBarPilot;
+    private EditText quickCommandInput;
+    private FrameLayout btnMicSend;
+    private ImageView iconMicSend;
 
-    private final View[] tabViews = new View[5];
-    private final TextView[] navButtons = new TextView[5];
-    private int currentTab = 0;
+    private HubController hub;
+    private TtsSpeaker localSpeaker;
+    private SpeechRecognizer inlineRecognizer;
+    private boolean inlineListening = false;
+    private boolean pilotVoiceRequested = false;
+    private boolean triedEnglishFallback = false;
+    private int lastThemeVersion = -1;
 
     private final ExecutorService bg = Executors.newCachedThreadPool();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final AtomicBoolean cancelAutopilot = new AtomicBoolean(false);
-    private List<AiResponse.SearchResult> lastSearchResults = new ArrayList<>();
-    private TtsSpeaker localSpeaker;
+    private final List<View> pillViews = new ArrayList<>();
+    private final List<ImageView> pillIcons = new ArrayList<>();
 
-    private final Runnable statsTick = new Runnable() {
-        @Override
-        public void run() {
-            updateStats();
-            handler.postDelayed(this, 4000);
-        }
-    };
+    private final ActivityResultLauncher<String[]> voicePermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (granted(Manifest.permission.RECORD_AUDIO)) {
+                    startVoiceCapture(pilotVoiceRequested);
+                } else {
+                    showToast("Mic permission chahiye voice commands ke liye.");
+                }
+            });
 
-    private final ActivityResultLauncher<String[]> startPermLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),
-                    result -> {
-                        if (granted(Manifest.permission.RECORD_AUDIO)) {
-                            startNimra();
-                        } else {
-                            toast("Mic permission required for 24h voice listening.");
-                        }
-                    });
+    private final ActivityResultLauncher<String[]> bgListenPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (granted(Manifest.permission.RECORD_AUDIO)) {
+                    ContextCompat.startForegroundService(this, new Intent(this, NimraService.class));
+                } else {
+                    showToast("Mic permission required for 24h voice listening.");
+                }
+            });
 
     private final ActivityResultLauncher<String[]> extraPermLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),
-                    result -> updatePilotReadiness());
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (hub != null) {
+                    hub.updatePilotReadiness();
+                }
+            });
 
     private final ActivityResultLauncher<PickVisualMediaRequest> visionPicker =
             registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
-                if (uri != null) {
-                    analyzeVisionImage(uri);
+                if (uri != null && hub != null) {
+                    hub.analyzeVisionImage(uri);
                 }
+            });
+
+    private final ActivityResultLauncher<Intent> speechFallbackLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+                inlineListening = false;
+                if (res.getResultCode() == RESULT_OK && res.getData() != null) {
+                    ArrayList<String> matches = res.getData()
+                            .getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    if (matches != null && !matches.isEmpty() && !matches.get(0).trim().isEmpty()) {
+                        runCommand(matches.get(0).trim());
+                        return;
+                    }
+                }
+                NimraState.setState(AssistantState.IDLE);
+                updateUi();
             });
 
     @Override
@@ -142,109 +139,108 @@ public class MainActivity extends AppCompatActivity implements NimraState.Listen
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         localSpeaker = new TtsSpeaker(this);
+
         bindViews();
-        applyTitleGradient();
-        wireNavigation();
-        wireCoreControls();
-        wirePilotControls();
-        wireToolsControls();
-        wireMemoryControls();
-        wireConfigControls();
+        hub = new HubController(this, this, bg, handler);
+        wireDashboard();
+        applyTheme();
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (hub.isOpen()) {
+                    hub.close();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
     }
 
     private void bindViews() {
         rootContainer = findViewById(R.id.rootContainer);
-        bgHoloImage = findViewById(R.id.bgHoloImage);
+        bgGlow = findViewById(R.id.bgGlow);
         orb = findViewById(R.id.orb);
-        waveform = findViewById(R.id.waveform);
-        stateLabel = findViewById(R.id.stateLabel);
-        enginePill = findViewById(R.id.enginePill);
-        userBubble = findViewById(R.id.userBubble);
-        replyBubble = findViewById(R.id.replyBubble);
-        localAiValue = findViewById(R.id.localAiValue);
-        cloudAiValue = findViewById(R.id.cloudAiValue);
-        sysValue = findViewById(R.id.sysValue);
-        netValue = findViewById(R.id.netValue);
-        pilotReadinessText = findViewById(R.id.pilotReadinessText);
-        autopilotTimelineText = findViewById(R.id.autopilotTimelineText);
-        taskHistoryText = findViewById(R.id.taskHistoryText);
-        configSummaryText = findViewById(R.id.configSummaryText);
-        codeOutputText = findViewById(R.id.codeOutputText);
-        visionResultText = findViewById(R.id.visionResultText);
-        visionPreview = findViewById(R.id.visionPreview);
-        btnListen = findViewById(R.id.btnListen);
+        statusDot = findViewById(R.id.statusDot);
+        statusSubtitle = findViewById(R.id.statusSubtitle);
+        btnCycleLook = findViewById(R.id.btnCycleLook);
+        btnOpenHub = findViewById(R.id.btnOpenHub);
+        btnSettings = findViewById(R.id.btnSettings);
+        coreHint = findViewById(R.id.coreHint);
+        greetingHeadline = findViewById(R.id.greetingHeadline);
+        liveSubLine = findViewById(R.id.liveSubLine);
+        liveActionRow = findViewById(R.id.liveActionRow);
+        inputCapsule = findViewById(R.id.inputCapsule);
+        btnBarCamera = findViewById(R.id.btnBarCamera);
+        btnBarPilot = findViewById(R.id.btnBarPilot);
         quickCommandInput = findViewById(R.id.quickCommandInput);
-        autopilotInput = findViewById(R.id.autopilotInput);
-        searchQueryInput = findViewById(R.id.searchQueryInput);
-        codePromptInput = findViewById(R.id.codePromptInput);
-        visionPromptInput = findViewById(R.id.visionPromptInput);
-        memorySearchInput = findViewById(R.id.memorySearchInput);
-        searchResultsContainer = findViewById(R.id.searchResultsContainer);
-        memoryNotesContainer = findViewById(R.id.memoryNotesContainer);
-        chatHistoryContainer = findViewById(R.id.chatHistoryContainer);
+        btnMicSend = findViewById(R.id.btnMicSend);
+        iconMicSend = findViewById(R.id.iconMicSend);
 
-        tabViews[0] = findViewById(R.id.tabCore);
-        tabViews[1] = findViewById(R.id.tabPilot);
-        tabViews[2] = findViewById(R.id.tabTools);
-        tabViews[3] = findViewById(R.id.tabMemory);
-        tabViews[4] = findViewById(R.id.tabConfig);
-
-        navButtons[0] = findViewById(R.id.navCore);
-        navButtons[1] = findViewById(R.id.navPilot);
-        navButtons[2] = findViewById(R.id.navTools);
-        navButtons[3] = findViewById(R.id.navMemory);
-        navButtons[4] = findViewById(R.id.navConfig);
-    }
-
-    private void applyTitleGradient() {
-        TextView title = findViewById(R.id.title);
-        float w = Math.max(200f, title.getPaint().measureText(title.getText().toString()));
-        title.getPaint().setShader(new LinearGradient(0, 0, w, 0,
-                new int[]{0xFF00E5FF, 0xFF7C8CFF, 0xFFB24DFF}, null, Shader.TileMode.CLAMP));
-    }
-
-    private void wireNavigation() {
-        for (int i = 0; i < navButtons.length; i++) {
-            final int idx = i;
-            navButtons[i].setOnClickListener(v -> showTab(idx));
+        int[] pills = {R.id.pillVision, R.id.pillPilot, R.id.pillLook, R.id.pillSearch, R.id.pillCode, R.id.pillMemory};
+        for (int id : pills) {
+            pillViews.add(findViewById(id));
         }
+        pillIcons.add(findViewById(R.id.pillVisionIcon));
+        pillIcons.add(findViewById(R.id.pillPilotIcon));
+        pillIcons.add(findViewById(R.id.pillLookIcon));
     }
 
-    private void showTab(int index) {
-        currentTab = index;
-        for (int i = 0; i < tabViews.length; i++) {
-            tabViews[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
-            navButtons[i].setTextColor(getColor(i == index ? R.color.cyan : R.color.text_dim));
-        }
-        if (index == 1) {
-            updatePilotReadiness();
-            renderTaskHistory();
-        } else if (index == 3) {
-            renderMemory();
-        } else if (index == 4) {
-            updateConfigSummary();
-        }
-    }
+    private void wireDashboard() {
+        // Core tap → immediate voice command capture (works reliably for Pilot Mode!)
+        orb.setOnClickListener(v -> triggerVoiceCommand(false));
 
-    private void wireCoreControls() {
-        btnListen.setOnClickListener(v -> toggleListening());
-        orb.setOnClickListener(v -> toggleListening());
-        findViewById(R.id.btnStopSpeech).setOnClickListener(v -> emergencyStop());
-        findViewById(R.id.btnRepeat).setOnClickListener(v -> {
+        // Top bar icons
+        btnCycleLook.setOnClickListener(v -> {
+            ThemePreset.LookMode next = ThemePreset.currentLook(this).next();
+            Prefs.setLookMode(this, next.key);
+            NimraState.notifyThemeChanged();
+            showToast(next.title);
+        });
+        btnCycleLook.setOnLongClickListener(v -> {
+            startActivity(new Intent(this, LookThemeActivity.class));
+            return true;
+        });
+        btnOpenHub.setOnClickListener(v -> hub.open(0));
+        btnSettings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+
+        // Live controls (shown only during active reply / speaking)
+        findViewById(R.id.btnQuickStop).setOnClickListener(v -> emergencyStop());
+        findViewById(R.id.btnQuickRepeat).setOnClickListener(v -> {
             if (NimraState.isServiceRunning()) {
                 startService(new Intent(this, NimraService.class).setAction(NimraService.ACTION_REPEAT));
             } else if (localSpeaker != null) {
                 localSpeaker.repeatLast(null);
             }
         });
-        findViewById(R.id.btnProvidersQuick).setOnClickListener(v ->
-                startActivity(new Intent(this, ProvidersActivity.class)));
-        findViewById(R.id.cardLocalAi).setOnClickListener(v ->
-                startActivity(new Intent(this, ProvidersActivity.class)));
-        findViewById(R.id.cardCloudAi).setOnClickListener(v ->
-                startActivity(new Intent(this, ProvidersActivity.class)));
+        findViewById(R.id.btnQuickClear).setOnClickListener(v -> {
+            NimraState.setUser("");
+            NimraState.setReply("");
+            updateUi();
+        });
 
-        findViewById(R.id.btnSendCommand).setOnClickListener(v -> sendTypedCommand());
+        // Quick-action pills
+        findViewById(R.id.pillVision).setOnClickListener(v -> launchVisionPicker());
+        findViewById(R.id.pillPilot).setOnClickListener(v -> triggerVoiceCommand(true));
+        findViewById(R.id.pillLook).setOnClickListener(v -> startActivity(new Intent(this, LookThemeActivity.class)));
+        findViewById(R.id.pillSearch).setOnClickListener(v -> hub.open(1));
+        findViewById(R.id.pillCode).setOnClickListener(v -> hub.open(1));
+        findViewById(R.id.pillMemory).setOnClickListener(v -> hub.open(2));
+
+        // Bottom frosted capsule controls
+        btnBarCamera.setOnClickListener(v -> launchVisionPicker());
+        btnBarPilot.setOnClickListener(v -> triggerVoiceCommand(true));
+
+        btnMicSend.setOnClickListener(v -> {
+            String text = quickCommandInput.getText().toString().trim();
+            if (text.isEmpty()) {
+                triggerVoiceCommand(false);
+            } else {
+                sendTypedCommand();
+            }
+        });
+
         quickCommandInput.setOnEditorActionListener((tv, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 sendTypedCommand();
@@ -252,112 +248,36 @@ public class MainActivity extends AppCompatActivity implements NimraState.Listen
             }
             return false;
         });
-    }
 
-    private void wirePilotControls() {
-        findViewById(R.id.btnSetup).setOnClickListener(v -> showSetup());
-        findViewById(R.id.btnActTorch).setOnClickListener(v -> runQuickCommand("torch on"));
-        findViewById(R.id.btnActWifi).setOnClickListener(v -> runQuickCommand("wifi"));
-        findViewById(R.id.btnActNotif).setOnClickListener(v -> runQuickCommand("read notifications"));
-        findViewById(R.id.btnActScreen).setOnClickListener(v -> runQuickCommand("read this screen"));
-        findViewById(R.id.btnActAlarm).setOnClickListener(v -> runQuickCommand("set an alarm for 7 AM"));
-        findViewById(R.id.btnActLock).setOnClickListener(v -> runQuickCommand("lock my phone"));
-
-        findViewById(R.id.btnRunAutopilot).setOnClickListener(v -> {
-            String cmd = autopilotInput.getText().toString().trim();
-            if (cmd.isEmpty()) {
-                toast("Enter a multi-step command first.");
-                return;
-            }
-            runAutopilot(cmd);
-        });
-        findViewById(R.id.btnCancelAutopilot).setOnClickListener(v -> {
-            cancelAutopilot.set(true);
-            toast("Autopilot cancelled.");
-        });
-    }
-
-    private void wireToolsControls() {
-        findViewById(R.id.btnRunSearch).setOnClickListener(v -> runSearxngSearch());
-        findViewById(R.id.btnSummarizeSearch).setOnClickListener(v -> summarizeSearchResults());
-        findViewById(R.id.btnRunCode).setOnClickListener(v -> runCodingAssist());
-        findViewById(R.id.btnPickVisionImage).setOnClickListener(v ->
-                visionPicker.launch(new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build()));
-    }
-
-    private void wireMemoryControls() {
-        findViewById(R.id.btnAddMemory).setOnClickListener(v -> showMemoryDialog(null, ""));
-        findViewById(R.id.btnExportMemory).setOnClickListener(v -> {
-            String json = MemoryStore.exportJson(this);
-            Intent share = new Intent(Intent.ACTION_SEND)
-                    .setType("application/json")
-                    .putExtra(Intent.EXTRA_SUBJECT, "NIMRA AI Local Export")
-                    .putExtra(Intent.EXTRA_TEXT, json);
-            startActivity(Intent.createChooser(share, "Export NIMRA Data (no API keys)"));
-        });
-        findViewById(R.id.btnClearMemory).setOnClickListener(v ->
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle("Clear all history & memories?")
-                        .setMessage("This removes saved local chats, notes, and task records. API keys remain untouched.")
-                        .setPositiveButton("Clear", (d, w) -> {
-                            MemoryStore.clearAll(this);
-                            renderMemory();
-                            toast("Memory cleared.");
-                        })
-                        .setNegativeButton("Cancel", null)
-                        .show());
-        memorySearchInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
+        quickCommandInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void afterTextChanged(Editable s) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                renderMemory();
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
+                boolean hasText = s != null && s.toString().trim().length() > 0;
+                iconMicSend.setImageResource(hasText ? R.drawable.ic_send : R.drawable.ic_mic);
             }
         });
-    }
-
-    private void wireConfigControls() {
-        findViewById(R.id.btnOpenProviders).setOnClickListener(v ->
-                startActivity(new Intent(this, ProvidersActivity.class)));
-        findViewById(R.id.btnSettings).setOnClickListener(v ->
-                startActivity(new Intent(this, SettingsActivity.class)));
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        applyThemePreference();
+        applyTheme();
         NimraState.addListener(this);
         updateUi();
-        updateProviderCards();
-        updatePilotReadiness();
-        renderTaskHistory();
-        if (currentTab == 3) {
-            renderMemory();
-        }
-        if (currentTab == 4) {
-            updateConfigSummary();
-        }
-        handler.post(statsTick);
     }
 
     @Override
     protected void onStop() {
         NimraState.removeListener(this);
-        handler.removeCallbacks(statsTick);
+        stopInlineRecognizer();
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        stopInlineRecognizer();
         if (localSpeaker != null) {
             localSpeaker.shutdown();
             localSpeaker = null;
@@ -368,19 +288,380 @@ public class MainActivity extends AppCompatActivity implements NimraState.Listen
 
     @Override
     public void onStateChanged() {
+        if (NimraState.getThemeVersion() != lastThemeVersion) {
+            applyTheme();
+        }
         updateUi();
-        renderAutopilotTimeline(NimraState.getCurrentSteps());
+        if (hub != null) {
+            hub.updateListenButton();
+            hub.renderTimeline(NimraState.getCurrentSteps());
+        }
     }
 
-    private void applyThemePreference() {
-        boolean light = Prefs.lightTheme(this);
-        rootContainer.setBackgroundColor(getColor(light ? R.color.light_bg : R.color.nimra_bg));
-        bgHoloImage.setAlpha(light ? 0.14f : 0.88f);
+    // ---- Theme & Visual Styling ----------------------------------------
+
+    private void applyTheme() {
+        lastThemeVersion = NimraState.getThemeVersion();
+        ThemePreset.LookMode look = ThemePreset.currentLook(this);
+        ThemePreset.AccentColor accent = ThemePreset.currentAccent(this);
+
+        rootContainer.setBackgroundColor(accent.bg);
+        getWindow().setStatusBarColor(accent.bg);
+        getWindow().setNavigationBarColor(accent.bg);
+
+        orb.setLookAndAccent(look, accent);
+
+        // Soft ambient radial glow at bottom matching screenshots
+        GradientDrawable glow = new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{accent.withAlpha(65), accent.withAlpha(18), Color.TRANSPARENT});
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.5f, 1.0f);
+        glow.setGradientRadius(Math.max(420f, getResources().getDisplayMetrics().widthPixels * 0.95f));
+        bgGlow.setBackground(glow);
+
+        // Hollow glowing status dot under NIMRA wordmark
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(NimraState.isServiceRunning() || inlineListening ? accent.primary : Color.TRANSPARENT);
+        dot.setStroke(dp(1.5f), accent.primary);
+        statusDot.setBackground(dot);
+
+        // Minimalist icon tints
+        btnCycleLook.setColorFilter(0xFFF4F8FF);
+        btnOpenHub.setColorFilter(0xFFF4F8FF);
+        btnSettings.setColorFilter(0xFFF4F8FF);
+        btnBarCamera.setColorFilter(0xFFE6EDF7);
+        btnBarPilot.setColorFilter(pilotVoiceRequested && inlineListening ? accent.primary : 0xFFE6EDF7);
+        iconMicSend.setColorFilter(0xFFFFFFFF);
+
+        // Frosted quick-action pill backgrounds
+        for (View pill : pillViews) {
+            GradientDrawable pbg = new GradientDrawable();
+            pbg.setShape(GradientDrawable.RECTANGLE);
+            pbg.setCornerRadius(dp(26));
+            pbg.setColor((accent.surface & 0x00FFFFFF) | 0x9E000000);
+            pbg.setStroke(dp(1f), accent.border);
+            pill.setBackground(pbg);
+        }
+        for (ImageView iv : pillIcons) {
+            iv.setColorFilter(0xFFE6EDF7);
+        }
+
+        // Bottom frosted capsule input bar
+        GradientDrawable capBg = new GradientDrawable();
+        capBg.setShape(GradientDrawable.RECTANGLE);
+        capBg.setCornerRadius(dp(32));
+        capBg.setColor((accent.surface & 0x00FFFFFF) | 0xBD000000);
+        capBg.setStroke(dp(1f), accent.border);
+        inputCapsule.setBackground(capBg);
+
+        // Glowing circular Mic / Send button tinted in active accent color
+        GradientDrawable micBg = new GradientDrawable();
+        micBg.setShape(GradientDrawable.OVAL);
+        micBg.setColor(accent.primary);
+        btnMicSend.setBackground(micBg);
+
+        if (hub != null) {
+            hub.applyTheme(accent);
+        }
     }
 
-    // ---- Voice & Command Execution -------------------------------------
+    // ---- Reliable Voice Capture for Pilot Mode -------------------------
 
-    private void toggleListening() {
+    private void triggerVoiceCommand(boolean pilotMode) {
+        pilotVoiceRequested = pilotMode;
+        if (pilotMode && !Prefs.pilotEnabled(this)) {
+            Prefs.setPilotEnabled(this, true);
+        }
+
+        // Stop any speaking audio first so user's command isn't drowned out
+        if (localSpeaker != null) {
+            localSpeaker.stop();
+        }
+
+        // If already inline-listening, toggle off cleanly
+        if (inlineListening) {
+            stopInlineRecognizer();
+            NimraState.setState(AssistantState.IDLE);
+            updateUi();
+            return;
+        }
+
+        // If 24h background service is running, wake it directly without wake word
+        if (NimraState.isServiceRunning()) {
+            startService(new Intent(this, NimraService.class).setAction(NimraService.ACTION_LISTEN_ONCE));
+            showToast(pilotMode ? "Pilot listening… command boliye." : "Listening…");
+            return;
+        }
+
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
+            voicePermLauncher.launch(new String[]{Manifest.permission.RECORD_AUDIO});
+            return;
+        }
+        startVoiceCapture(pilotMode);
+    }
+
+    private void startVoiceCapture(boolean pilotMode) {
+        pilotVoiceRequested = pilotMode;
+        triedEnglishFallback = false;
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            launchSystemSpeechDialog(pilotMode);
+            return;
+        }
+
+        stopInlineRecognizer();
+        try {
+            inlineRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            inlineRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) {
+                    inlineListening = true;
+                    NimraState.setState(AssistantState.LISTENING);
+                    applyTheme();
+                    updateUi();
+                }
+
+                @Override public void onBeginningOfSpeech() {}
+
+                @Override
+                public void onRmsChanged(float rmsdB) {
+                    NimraState.setLevel(Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f)));
+                }
+
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onPartialResults(Bundle partialResults) {}
+                @Override public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onResults(Bundle results) {
+                    inlineListening = false;
+                    ArrayList<String> r = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty() && !r.get(0).trim().isEmpty()) {
+                        runCommand(r.get(0).trim());
+                    } else {
+                        NimraState.setState(AssistantState.IDLE);
+                        updateUi();
+                        showToast("Clear sunai nahi diya — dobara boliye.");
+                    }
+                }
+
+                @Override
+                public void onError(int error) {
+                    inlineListening = false;
+                    if ((error == 12 || error == 13) && !triedEnglishFallback) {
+                        triedEnglishFallback = true;
+                        startListeningWithLang("en-IN", pilotMode);
+                        return;
+                    }
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        NimraState.setState(AssistantState.IDLE);
+                        updateUi();
+                        showToast("Koi command sunai nahi diya.");
+                        return;
+                    }
+                    // Automatic fallback to Android's system speech dialog so voice Pilot works everywhere
+                    launchSystemSpeechDialog(pilotMode);
+                }
+            });
+            startListeningWithLang("hi-IN", pilotMode);
+        } catch (Exception e) {
+            launchSystemSpeechDialog(pilotMode);
+        }
+    }
+
+    private void startListeningWithLang(String lang, boolean pilotMode) {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
+        try {
+            inlineListening = true;
+            NimraState.setState(AssistantState.LISTENING);
+            updateUi();
+            inlineRecognizer.startListening(intent);
+            if (pilotMode) {
+                coreHint.setText("Pilot listening… say \"open YouTube\", \"torch on\", \"scroll down\"");
+            }
+        } catch (Exception e) {
+            inlineListening = false;
+            launchSystemSpeechDialog(pilotMode);
+        }
+    }
+
+    private void launchSystemSpeechDialog(boolean pilotMode) {
+        stopInlineRecognizer();
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT,
+                pilotMode ? "Speak a Pilot command (e.g. Open YouTube, Torch on)" : "Ask NIMRA anything");
+        try {
+            speechFallbackLauncher.launch(i);
+        } catch (Exception e) {
+            NimraState.setState(AssistantState.IDLE);
+            updateUi();
+            showToast("Speech recognition is unavailable on this device. Type your command below.");
+        }
+    }
+
+    private void stopInlineRecognizer() {
+        inlineListening = false;
+        if (inlineRecognizer != null) {
+            try {
+                inlineRecognizer.cancel();
+                inlineRecognizer.destroy();
+            } catch (Exception ignored) {
+                // already destroyed
+            }
+            inlineRecognizer = null;
+        }
+    }
+
+    // ---- Command Execution ---------------------------------------------
+
+    private void sendTypedCommand() {
+        String text = quickCommandInput.getText().toString().trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        quickCommandInput.setText("");
+        runCommand(text);
+    }
+
+    private void emergencyStop() {
+        stopInlineRecognizer();
+        if (hub != null) {
+            hub.cancelAutopilotTask();
+        }
+        if (localSpeaker != null) {
+            localSpeaker.stop();
+        }
+        if (NimraState.isServiceRunning()) {
+            startService(new Intent(this, NimraService.class).setAction(NimraService.ACTION_STOP_SPEAKING));
+        }
+        NimraState.setState(AssistantState.IDLE);
+        updateUi();
+    }
+
+    @Override
+    public void runCommand(String cmd) {
+        if (cmd == null || cmd.trim().isEmpty()) {
+            return;
+        }
+        final String clean = cmd.trim();
+        if (NimraState.isServiceRunning()) {
+            Intent i = new Intent(this, NimraService.class)
+                    .setAction(NimraService.ACTION_TEXT_COMMAND)
+                    .putExtra(NimraService.EXTRA_COMMAND, clean);
+            startService(i);
+            return;
+        }
+
+        NimraState.setUser(clean);
+        NimraState.setState(AssistantState.THINKING);
+        updateUi();
+
+        bg.execute(() -> {
+            List<AutopilotPlanner.TaskStep> steps = AutopilotPlanner.plan(clean);
+            if (steps.size() > 1) {
+                StringBuilder combined = new StringBuilder();
+                boolean allOk = true;
+                for (AutopilotPlanner.TaskStep step : steps) {
+                    CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), step.command);
+                    if (o.needsAccessibility) {
+                        handler.post(() -> showAccessibilityDialog(o.reply));
+                        combined.append(o.reply).append(' ');
+                        allOk = false;
+                        break;
+                    }
+                    if (o.approvalAction != null) {
+                        final Runnable action = o.approvalAction;
+                        handler.post(() -> showApprovalDialog(o.reply, action));
+                        combined.append(o.reply).append(' ');
+                        break;
+                    }
+                    if (o.handled) {
+                        combined.append(o.reply.isEmpty() ? "Done" : o.reply).append(' ');
+                    } else {
+                        GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), step.command, new ArrayList<>());
+                        combined.append(g.text).append(' ');
+                        allOk = allOk && g.ok;
+                    }
+                }
+                final String finalReply = combined.toString().trim();
+                MemoryStore.addTask(getApplicationContext(), clean, finalReply, allOk);
+                handler.post(() -> finishCommandUi(finalReply, "Autopilot"));
+                return;
+            }
+
+            CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), clean);
+            final String reply;
+            final String engine;
+            if (o.handled) {
+                reply = o.reply.isEmpty() ? "Ho gaya." : o.reply;
+                engine = "Pilot Mode";
+            } else {
+                GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), clean, new ArrayList<>());
+                reply = g.text;
+                engine = g.engineLabel;
+            }
+            MemoryStore.addChat(getApplicationContext(), clean, reply, engine);
+            handler.post(() -> {
+                if (o.needsAccessibility) {
+                    showAccessibilityDialog(reply);
+                } else if (o.approvalAction != null) {
+                    showApprovalDialog(reply, o.approvalAction);
+                }
+                finishCommandUi(reply, engine);
+            });
+        });
+    }
+
+    private void finishCommandUi(String reply, String engine) {
+        NimraState.setActiveEngine(engine);
+        NimraState.setReply(reply);
+        NimraState.setState(AssistantState.SPEAKING);
+        updateUi();
+        if (localSpeaker != null && reply != null && !reply.isEmpty()) {
+            localSpeaker.speak(reply, () -> handler.post(() -> {
+                NimraState.setState(AssistantState.IDLE);
+                updateUi();
+            }));
+        } else {
+            NimraState.setState(AssistantState.IDLE);
+            updateUi();
+        }
+    }
+
+    private void showApprovalDialog(String message, Runnable action) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Confirm Sensitive Action")
+                .setMessage(message)
+                .setPositiveButton("Allow", (d, w) -> bg.execute(action))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showAccessibilityDialog(String message) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Enable Pilot Accessibility")
+                .setMessage(message + "\n\nTurn on NIMRA AI in Accessibility settings to control scrolling, tapping, back/home, and reading screen by voice.")
+                .setPositiveButton("Open Settings", (d, w) ->
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    // ---- HubController.Host callbacks ----------------------------------
+
+    @Override
+    public void toggle24hListening() {
         if (NimraState.isServiceRunning()) {
             startService(new Intent(this, NimraService.class).setAction(NimraService.ACTION_STOP));
             return;
@@ -393,593 +674,106 @@ public class MainActivity extends AppCompatActivity implements NimraState.Listen
             need.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (need.isEmpty()) {
-            startNimra();
+            ContextCompat.startForegroundService(this, new Intent(this, NimraService.class));
         } else {
-            startPermLauncher.launch(need.toArray(new String[0]));
+            bgListenPermLauncher.launch(need.toArray(new String[0]));
         }
     }
 
-    private void startNimra() {
-        ContextCompat.startForegroundService(this, new Intent(this, NimraService.class));
+    @Override
+    public void launchVisionPicker() {
+        visionPicker.launch(new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                .build());
     }
 
-    private void emergencyStop() {
-        cancelAutopilot.set(true);
-        if (localSpeaker != null) {
-            localSpeaker.stop();
+    @Override
+    public void requestExtraPermissions(String[] perms) {
+        extraPermLauncher.launch(perms);
+    }
+
+    @Override
+    public void speakText(String text) {
+        if (localSpeaker != null && text != null && !text.isEmpty()) {
+            localSpeaker.speak(text, null);
         }
-        if (NimraState.isServiceRunning()) {
-            startService(new Intent(this, NimraService.class).setAction(NimraService.ACTION_STOP_SPEAKING));
-        }
-        NimraState.setState(AssistantState.IDLE);
-        toast("Stopped speaking / task cancelled.");
     }
 
-    private void sendTypedCommand() {
-        String text = quickCommandInput.getText().toString().trim();
-        if (text.isEmpty()) {
-            return;
-        }
-        quickCommandInput.setText("");
-        runQuickCommand(text);
+    @Override
+    public void showToast(String msg) {
+        Snackbar.make(findViewById(android.R.id.content), msg, Snackbar.LENGTH_SHORT).show();
     }
 
-    private void runQuickCommand(String cmd) {
-        if (NimraState.isServiceRunning()) {
-            Intent i = new Intent(this, NimraService.class)
-                    .setAction(NimraService.ACTION_TEXT_COMMAND)
-                    .putExtra(NimraService.EXTRA_COMMAND, cmd);
-            startService(i);
-            return;
-        }
-        NimraState.setUser(cmd);
-        NimraState.setState(AssistantState.THINKING);
-        bg.execute(() -> {
-            CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), cmd);
-            final String reply;
-            final String engine;
-            if (o.handled) {
-                reply = o.reply.isEmpty() ? "Action executed." : o.reply;
-                engine = "Pilot Mode (Local)";
-            } else {
-                GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), cmd, new ArrayList<>());
-                reply = g.text;
-                engine = g.engineLabel;
-            }
-            MemoryStore.addChat(getApplicationContext(), cmd, reply, engine);
-            handler.post(() -> {
-                NimraState.setActiveEngine(engine);
-                NimraState.setReply(reply);
-                NimraState.setState(AssistantState.SPEAKING);
-                if (o.approvalAction != null) {
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle("Confirm Sensitive Action")
-                            .setMessage(reply)
-                            .setPositiveButton("Allow", (d, w) -> bg.execute(o.approvalAction))
-                            .setNegativeButton("Cancel", null)
-                            .show();
-                }
-                if (localSpeaker != null) {
-                    localSpeaker.speak(reply, () -> NimraState.setState(AssistantState.IDLE));
-                } else {
-                    NimraState.setState(AssistantState.IDLE);
-                }
-            });
-        });
-    }
-
-    private void runAutopilot(String command) {
-        cancelAutopilot.set(false);
-        List<AutopilotPlanner.TaskStep> steps = AutopilotPlanner.plan(command);
-        NimraState.setCurrentSteps(steps);
-        renderAutopilotTimeline(steps);
-
-        bg.execute(() -> {
-            StringBuilder summary = new StringBuilder();
-            boolean allOk = true;
-            for (AutopilotPlanner.TaskStep step : steps) {
-                if (cancelAutopilot.get()) {
-                    step.status = AutopilotPlanner.StepStatus.CANCELLED;
-                    handler.post(() -> renderAutopilotTimeline(steps));
-                    break;
-                }
-                step.status = AutopilotPlanner.StepStatus.RUNNING;
-                handler.post(() -> renderAutopilotTimeline(steps));
-
-                CommandRouter.Outcome o = CommandRouter.route(getApplicationContext(), step.command);
-                if (o.approvalAction != null || o.needsUnlock) {
-                    step.status = AutopilotPlanner.StepStatus.WAITING_APPROVAL;
-                    step.detail = o.reply;
-                    summary.append(o.reply).append(' ');
-                    allOk = false;
-                    handler.post(() -> {
-                        renderAutopilotTimeline(steps);
-                        toast(o.reply);
-                    });
-                    break;
-                }
-                if (o.handled) {
-                    step.status = AutopilotPlanner.StepStatus.DONE;
-                    step.detail = o.reply;
-                    summary.append(o.reply.isEmpty() ? "Done" : o.reply).append(" • ");
-                } else {
-                    GeminiClient.Reply g = GeminiClient.ask(getApplicationContext(), step.command, new ArrayList<>());
-                    step.status = g.ok ? AutopilotPlanner.StepStatus.DONE : AutopilotPlanner.StepStatus.FAILED;
-                    step.detail = g.text;
-                    summary.append(g.text).append(" • ");
-                    allOk = allOk && g.ok;
-                }
-                handler.post(() -> renderAutopilotTimeline(steps));
-                try {
-                    Thread.sleep(600L);
-                } catch (InterruptedException ignored) {
-                    break;
-                }
-            }
-            MemoryStore.addTask(getApplicationContext(), command, summary.toString().trim(), allOk);
-            handler.post(this::renderTaskHistory);
-        });
-    }
-
-    // ---- Tools: SearXNG, Tabby, Vision ---------------------------------
-
-    private void runSearxngSearch() {
-        String q = searchQueryInput.getText().toString().trim();
-        if (q.isEmpty()) {
-            toast("Enter a search query.");
-            return;
-        }
-        searchResultsContainer.removeAllViews();
-        addInfoText(searchResultsContainer, "Searching SearXNG…", R.color.cyan);
-        bg.execute(() -> {
-            ProviderConfigStore store = new ProviderConfigStore(getApplicationContext());
-            SmartAiRouter router = new SmartAiRouter(GeminiClient.registry(), store);
-            AiResponse resp = router.route(AiRequest.search(q), null);
-            handler.post(() -> {
-                searchResultsContainer.removeAllViews();
-                if (!resp.ok) {
-                    addInfoText(searchResultsContainer, resp.errorMessage + "\nConfigure SearXNG in Providers.", R.color.amber);
-                    return;
-                }
-                lastSearchResults = new ArrayList<>(resp.searchResults);
-                addInfoText(searchResultsContainer, resp.text, R.color.emerald);
-                for (AiResponse.SearchResult sr : lastSearchResults) {
-                    LinearLayout card = new LinearLayout(this);
-                    card.setOrientation(LinearLayout.VERTICAL);
-                    card.setBackgroundResource(R.drawable.bg_input_holo);
-                    card.setPadding(24, 18, 24, 18);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    lp.topMargin = 12;
-                    card.setLayoutParams(lp);
-                    card.setClickable(true);
-                    card.setFocusable(true);
-                    card.setOnClickListener(v -> {
-                        if (sr.url.startsWith("https://") || sr.url.startsWith("http://")) {
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(sr.url)));
-                        }
-                    });
-
-                    TextView title = new TextView(this);
-                    title.setText(sr.title);
-                    title.setTextColor(getColor(R.color.cyan));
-                    title.setTextSize(13f);
-                    card.addView(title);
-
-                    if (!sr.snippet.isEmpty()) {
-                        TextView snip = new TextView(this);
-                        snip.setText(sr.snippet);
-                        snip.setTextColor(getColor(R.color.text_white));
-                        snip.setTextSize(11f);
-                        card.addView(snip);
-                    }
-                    TextView src = new TextView(this);
-                    src.setText(sr.engine + " • " + sr.url);
-                    src.setTextColor(getColor(R.color.text_dim));
-                    src.setTextSize(10f);
-                    card.addView(src);
-                    searchResultsContainer.addView(card);
-                }
-            });
-        });
-    }
-
-    private void summarizeSearchResults() {
-        if (lastSearchResults.isEmpty()) {
-            toast("Run a SearXNG search first.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder("Summarize these search results concisely in 3 bullet points:\n");
-        for (int i = 0; i < Math.min(lastSearchResults.size(), 5); i++) {
-            AiResponse.SearchResult sr = lastSearchResults.get(i);
-            sb.append(i + 1).append(". ").append(sr.title).append(" - ").append(sr.snippet).append('\n');
-        }
-        addInfoText(searchResultsContainer, "Summarizing via Smart AI Router…", R.color.violet);
-        bg.execute(() -> {
-            GeminiClient.Reply r = GeminiClient.ask(getApplicationContext(), sb.toString(), new ArrayList<>());
-            handler.post(() -> addInfoText(searchResultsContainer, "Summary: " + r.text, R.color.text_white));
-        });
-    }
-
-    private void runCodingAssist() {
-        String prompt = codePromptInput.getText().toString().trim();
-        if (prompt.isEmpty()) {
-            toast("Enter a code prompt or prefix.");
-            return;
-        }
-        codeOutputText.setText("Contacting Tabby / configured code model…");
-        bg.execute(() -> {
-            ProviderConfigStore store = new ProviderConfigStore(getApplicationContext());
-            SmartAiRouter router = new SmartAiRouter(GeminiClient.registry(), store);
-            AiResponse resp = router.route(
-                    AiRequest.code(prompt, "You are an expert coding assistant. Return clean, accurate code.", null),
-                    null);
-            handler.post(() -> {
-                if (resp.ok) {
-                    String tag = resp.providerId != null ? resp.providerId.displayName : "AI";
-                    codeOutputText.setText("// via " + tag + "\n" + resp.text);
-                } else {
-                    codeOutputText.setText(resp.errorMessage);
-                }
-            });
-        });
-    }
-
-    private void analyzeVisionImage(Uri uri) {
-        visionPreview.setVisibility(View.VISIBLE);
-        visionPreview.setImageURI(uri);
-        visionResultText.setText("Reading image & routing to Vision-capable model…");
-        String q = visionPromptInput.getText().toString().trim();
-        final String prompt = q.isEmpty()
-                ? "Read any visible text (OCR) and briefly explain what is on this screen or image."
-                : q;
-        bg.execute(() -> {
-            try {
-                InputStream is = getContentResolver().openInputStream(uri);
-                Bitmap raw = BitmapFactory.decodeStream(is);
-                if (is != null) {
-                    is.close();
-                }
-                if (raw == null) {
-                    handler.post(() -> visionResultText.setText("Could not decode selected image."));
-                    return;
-                }
-                int max = 768;
-                float scale = Math.min(1f, (float) max / Math.max(raw.getWidth(), raw.getHeight()));
-                Bitmap scaled = scale < 1f
-                        ? Bitmap.createScaledBitmap(raw,
-                        Math.max(1, (int) (raw.getWidth() * scale)),
-                        Math.max(1, (int) (raw.getHeight() * scale)), true)
-                        : raw;
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos);
-                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-
-                ProviderConfigStore store = new ProviderConfigStore(getApplicationContext());
-                SmartAiRouter router = new SmartAiRouter(GeminiClient.registry(), store);
-                AiResponse resp = router.route(AiRequest.vision(prompt, b64, "image/jpeg", null), null);
-                handler.post(() -> {
-                    if (resp.ok) {
-                        String engine = resp.providerId != null ? resp.providerId.displayName : "Vision AI";
-                        visionResultText.setText("[" + engine + "]\n" + resp.text);
-                        if (localSpeaker != null) {
-                            localSpeaker.speak(resp.text, null);
-                        }
-                    } else {
-                        visionResultText.setText(resp.errorMessage
-                                + "\nNote: Enable a Vision-capable local server (Ollama/LM Studio) or Cloud Vision provider with consent.");
-                    }
-                });
-            } catch (Exception e) {
-                DiagnosticsLog.error("Vision", e.getMessage());
-                handler.post(() -> visionResultText.setText("Error reading image: " + e.getMessage()));
-            }
-        });
-    }
-
-    // ---- UI Refreshers -------------------------------------------------
+    // ---- UI State Refresh ----------------------------------------------
 
     private void updateUi() {
-        boolean on = NimraState.isServiceRunning();
-        AssistantState s = on ? NimraState.getState() : AssistantState.IDLE;
+        AssistantState s = NimraState.getState();
+        boolean active = NimraState.isServiceRunning() || inlineListening || s != AssistantState.IDLE;
+        orb.setState(s, active);
 
-        orb.setState(s, on || s != AssistantState.IDLE);
-        waveform.setState(s);
-        enginePill.setText(NimraState.getActiveEngine());
+        ThemePreset.AccentColor accent = ThemePreset.currentAccent(this);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(active ? accent.primary : Color.TRANSPARENT);
+        dot.setStroke(dp(1.5f), accent.primary);
+        statusDot.setBackground(dot);
 
-        int label;
-        if (s == AssistantState.LISTENING) {
-            label = R.string.state_listening;
+        if (s == AssistantState.LISTENING || inlineListening) {
+            statusSubtitle.setText(pilotVoiceRequested ? "Pilot listening" : "Listening");
+            coreHint.setText(pilotVoiceRequested
+                    ? "Pilot listening… speak a phone command"
+                    : "Listening… speak now");
         } else if (s == AssistantState.THINKING) {
-            label = R.string.state_thinking;
+            statusSubtitle.setText("Thinking");
+            coreHint.setText("Thinking…");
         } else if (s == AssistantState.SPEAKING) {
-            label = R.string.state_speaking;
+            statusSubtitle.setText(NimraState.getActiveEngine().isEmpty() ? "Speaking" : NimraState.getActiveEngine());
+            coreHint.setText("Speaking… tap to interrupt");
+        } else if (NimraState.isServiceRunning()) {
+            statusSubtitle.setText("24h active");
+            coreHint.setText("Tap the core to talk");
         } else {
-            label = on ? R.string.state_idle : R.string.state_off;
+            statusSubtitle.setText(R.string.dashboard_standalone);
+            coreHint.setText(R.string.dashboard_tap_core);
         }
-        stateLabel.setText(label);
-
-        btnListen.setText(on ? R.string.btn_stop : R.string.btn_start);
-        btnListen.setBackgroundTintList(ColorStateList.valueOf(
-                getColor(on ? R.color.violet : R.color.cyan)));
-        btnListen.setTextColor(getColor(on ? R.color.text_white : R.color.nimra_bg));
 
         String u = NimraState.getLastUser();
         String r = NimraState.getLastReply();
-        userBubble.setVisibility(u.isEmpty() ? View.GONE : View.VISIBLE);
-        userBubble.setText("Aap: " + u);
-        replyBubble.setVisibility(r.isEmpty() ? View.GONE : View.VISIBLE);
-        replyBubble.setText("NIMRA: " + r);
-    }
-
-    private void updateProviderCards() {
-        ProviderConfigStore store = new ProviderConfigStore(this);
-        localAiValue.setText(store.activeLocalSummary());
-        cloudAiValue.setText(store.activeCloudSummary());
-    }
-
-    private void updateConfigSummary() {
-        ProviderConfigStore store = new ProviderConfigStore(this);
-        StringBuilder sb = new StringBuilder();
-        for (ProviderId id : store.orderedIds()) {
-            boolean enabled = store.getConfig(id).enabled;
-            String tag = id.local ? "Local" : "Cloud";
-            String state = enabled ? (id.requiresKey && !store.hasApiKey(id) ? "No key" : "Enabled") : "Off";
-            sb.append("• ").append(id.displayName).append(" (").append(tag).append(") — ")
-                    .append(state).append('\n');
-        }
-        sb.append("\nCloud Processing Consent: ").append(Prefs.cloudConsent(this) ? "ALLOWED" : "OFF");
-        configSummaryText.setText(sb.toString().trim());
-    }
-
-    private void updatePilotReadiness() {
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        boolean battery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        String s = mark(granted(Manifest.permission.RECORD_AUDIO)) + " Microphone permission\n"
-                + mark(NimraAccessibilityService.get() != null) + " Accessibility Service (UI control & Read Screen)\n"
-                + mark(NimraNotificationListener.get() != null) + " Notification Access (Read Notifications)\n"
-                + mark(Settings.canDrawOverlays(this)) + " Display over other apps\n"
-                + mark(battery) + " Battery optimization unrestricted\n"
-                + mark(granted(Manifest.permission.CALL_PHONE) && granted(Manifest.permission.READ_CONTACTS))
-                + " Call & Contacts (with voice approval)\n"
-                + mark(Prefs.lockScreenSafeOnly(this)) + " Lock-screen Safe Mode active (never bypasses PIN)";
-        pilotReadinessText.setText(s);
-    }
-
-    private void renderAutopilotTimeline(List<AutopilotPlanner.TaskStep> steps) {
-        if (steps == null || steps.isEmpty()) {
-            autopilotTimelineText.setText("No multi-step task running.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (AutopilotPlanner.TaskStep st : steps) {
-            sb.append(st.index).append(". [").append(st.status).append("] ").append(st.command);
-            if (st.needsConfirmation) {
-                sb.append(" (approval gate)");
-            }
-            if (st.detail != null && !st.detail.isEmpty()) {
-                sb.append("\n   → ").append(st.detail);
-            }
-            sb.append('\n');
-        }
-        autopilotTimelineText.setText(sb.toString().trim());
-    }
-
-    private void renderTaskHistory() {
-        List<MemoryStore.TaskRecord> tasks = MemoryStore.getTasks(this);
-        if (tasks.isEmpty()) {
-            taskHistoryText.setText("No completed tasks yet.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < Math.min(tasks.size(), 8); i++) {
-            MemoryStore.TaskRecord tr = tasks.get(i);
-            sb.append(tr.ok ? "✅ " : "⚠️ ").append(tr.command).append('\n');
-        }
-        taskHistoryText.setText(sb.toString().trim());
-    }
-
-    private void renderMemory() {
-        memoryNotesContainer.removeAllViews();
-        List<MemoryStore.MemoryNote> notes = MemoryStore.getNotes(this);
-        if (notes.isEmpty()) {
-            addInfoText(memoryNotesContainer, "No saved memories yet. Tap 'Add Memory' to teach NIMRA preferences.", R.color.text_dim);
+        if (!r.isEmpty()) {
+            greetingHeadline.setTextSize(22f);
+            greetingHeadline.setText(r);
+            liveSubLine.setVisibility(u.isEmpty() ? View.GONE : View.VISIBLE);
+            liveSubLine.setText("You: " + u);
+            liveActionRow.setVisibility(View.VISIBLE);
+        } else if (!u.isEmpty()) {
+            greetingHeadline.setTextSize(24f);
+            greetingHeadline.setText(u);
+            liveSubLine.setVisibility(View.GONE);
+            liveActionRow.setVisibility(View.VISIBLE);
         } else {
-            for (MemoryStore.MemoryNote n : notes) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setBackgroundResource(R.drawable.bg_glass);
-                row.setPadding(24, 14, 16, 14);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = 8;
-                row.setLayoutParams(lp);
-
-                TextView tv = new TextView(this);
-                tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                tv.setText(n.text);
-                tv.setTextColor(getColor(R.color.text_white));
-                tv.setTextSize(12f);
-                tv.setMinHeight(48);
-                tv.setOnClickListener(v -> showMemoryDialog(n.id, n.text));
-                row.addView(tv);
-
-                MaterialButton del = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                del.setText("Del");
-                del.setMinimumHeight(48);
-                del.setOnClickListener(v -> {
-                    MemoryStore.deleteNote(this, n.id);
-                    renderMemory();
-                });
-                row.addView(del);
-                memoryNotesContainer.addView(row);
-            }
+            greetingHeadline.setTextSize(31f);
+            greetingHeadline.setText(timeGreeting());
+            liveSubLine.setVisibility(View.GONE);
+            liveActionRow.setVisibility(View.GONE);
         }
+    }
 
-        chatHistoryContainer.removeAllViews();
-        String query = memorySearchInput.getText().toString();
-        List<MemoryStore.ChatEntry> chats = MemoryStore.getChats(this, query);
-        if (chats.isEmpty()) {
-            addInfoText(chatHistoryContainer, "No matching chat history.", R.color.text_dim);
+    private String timeGreeting() {
+        int hour = Calendar.getInstance(Locale.getDefault()).get(Calendar.HOUR_OF_DAY);
+        if (hour < 12) {
+            return "Good morning";
+        } else if (hour < 17) {
+            return "Good afternoon";
         } else {
-            for (int i = 0; i < Math.min(chats.size(), 25); i++) {
-                MemoryStore.ChatEntry ce = chats.get(i);
-                LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackgroundResource(R.drawable.bg_input_holo);
-                card.setPadding(22, 16, 22, 12);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = 8;
-                card.setLayoutParams(lp);
-
-                TextView u = new TextView(this);
-                u.setText("You: " + ce.userText);
-                u.setTextColor(getColor(R.color.cyan));
-                u.setTextSize(12f);
-                card.addView(u);
-
-                TextView r = new TextView(this);
-                r.setText("NIMRA (" + ce.engine + "): " + ce.replyText);
-                r.setTextColor(getColor(R.color.text_white));
-                r.setTextSize(11f);
-                card.addView(r);
-
-                MaterialButton del = new MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle);
-                del.setText("Delete");
-                del.setTextColor(getColor(R.color.rose));
-                del.setMinimumHeight(48);
-                del.setOnClickListener(v -> {
-                    MemoryStore.deleteChat(this, ce.id);
-                    renderMemory();
-                });
-                card.addView(del);
-                chatHistoryContainer.addView(card);
-            }
+            return "Good evening";
         }
     }
 
-    private void showMemoryDialog(String existingId, String initial) {
-        EditText input = new EditText(this);
-        input.setText(initial);
-        input.setHint("e.g. Prefer concise Hindi explanations");
-        input.setMinHeight(48);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(existingId == null ? "Add Memory" : "Edit Memory")
-                .setView(input)
-                .setPositiveButton("Save", (d, w) -> {
-                    MemoryStore.addOrUpdateNote(this, existingId, input.getText().toString());
-                    renderMemory();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    private boolean granted(String perm) {
+        return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void updateStats() {
-        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(mi);
-        int ramUsed = mi.totalMem == 0 ? 0 : (int) (100 - (mi.availMem * 100 / mi.totalMem));
-
-        int battery = -1;
-        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (b != null) {
-            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-            if (level >= 0 && scale > 0) {
-                battery = level * 100 / scale;
-            }
-        }
-        sysValue.setText("RAM " + ramUsed + "% • Bat " + (battery < 0 ? "—" : battery + "%"));
-
-        String net = "Offline";
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        Network n = cm.getActiveNetwork();
-        if (n != null) {
-            NetworkCapabilities caps = cm.getNetworkCapabilities(n);
-            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    net = "Wi-Fi Online";
-                } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                    net = "Mobile Data";
-                } else {
-                    net = "Online";
-                }
-            }
-        }
-        netValue.setText(net);
-    }
-
-    private void showSetup() {
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        boolean battery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        String[] items = {
-                mark(granted(Manifest.permission.RECORD_AUDIO)) + "  Mic & Notification permission",
-                mark(NimraAccessibilityService.get() != null) + "  Accessibility (Pilot UI control)",
-                mark(NimraNotificationListener.get() != null) + "  Notification Access (Read notifications)",
-                mark(Settings.canDrawOverlays(this)) + "  Display over other apps",
-                mark(battery) + "  Battery: Unrestricted",
-                mark(granted(Manifest.permission.CALL_PHONE)
-                        && granted(Manifest.permission.READ_CONTACTS)) + "  Call & Contacts permission",
-                "ℹ  App Info (Restricted settings)"
-        };
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("NIMRA Pilot Mode Setup")
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0:
-                            List<String> need = new ArrayList<>();
-                            need.add(Manifest.permission.RECORD_AUDIO);
-                            if (Build.VERSION.SDK_INT >= 33) {
-                                need.add(Manifest.permission.POST_NOTIFICATIONS);
-                            }
-                            extraPermLauncher.launch(need.toArray(new String[0]));
-                            break;
-                        case 1:
-                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                            break;
-                        case 2:
-                            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                            break;
-                        case 3:
-                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:" + getPackageName())));
-                            break;
-                        case 4:
-                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                            break;
-                        case 5:
-                            extraPermLauncher.launch(new String[]{
-                                    Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS});
-                            break;
-                        default:
-                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName())));
-                            break;
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-    private void addInfoText(LinearLayout parent, String text, int colorRes) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(getColor(colorRes));
-        tv.setTextSize(12f);
-        tv.setPadding(4, 8, 4, 8);
-        parent.addView(tv);
-    }
-
-    private boolean granted(String permission) {
-        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private static String mark(boolean ok) {
-        return ok ? "✅" : "⬜";
-    }
-
-    private void toast(String msg) {
-        Snackbar.make(findViewById(android.R.id.content), msg, Snackbar.LENGTH_LONG).show();
+    private int dp(float val) {
+        return Math.round(val * getResources().getDisplayMetrics().density);
     }
 }

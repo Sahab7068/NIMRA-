@@ -29,11 +29,27 @@ public final class Prefs {
 
     // Wake word & voice recognition
     public static boolean requireWake(Context c) {
-        return sp(c).getBoolean("require_wake", true);
+        return sp(c).getBoolean("require_wake", false);
     }
 
     public static void setRequireWake(Context c, boolean v) {
         sp(c).edit().putBoolean("require_wake", v).apply();
+    }
+
+    public static String lookMode(Context c) {
+        return sp(c).getString("look_mode", "neural");
+    }
+
+    public static void setLookMode(Context c, String mode) {
+        sp(c).edit().putString("look_mode", mode == null ? "neural" : mode).apply();
+    }
+
+    public static String accentColor(Context c) {
+        return sp(c).getString("accent_color", "cyan");
+    }
+
+    public static void setAccentColor(Context c, String color) {
+        sp(c).edit().putString("accent_color", color == null ? "cyan" : color).apply();
     }
 
     public static String wakeWord(Context c) {
@@ -55,7 +71,7 @@ public final class Prefs {
     }
 
     public static float confidenceThreshold(Context c) {
-        return sp(c).getFloat("confidence_threshold", 0.35f);
+        return sp(c).getFloat("confidence_threshold", 0.15f);
     }
 
     public static void setConfidenceThreshold(Context c, float v) {

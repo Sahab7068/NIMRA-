@@ -19,6 +19,7 @@ import android.provider.Settings;
 import androidx.core.content.ContextCompat;
 
 import com.nimra.ai.pilot.AutopilotPlanner;
+import com.nimra.ai.ui.ThemePreset;
 
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
@@ -44,6 +45,7 @@ public final class CommandRouter {
         public final String reply;
         public final boolean stopService;
         public final boolean needsUnlock;
+        public final boolean needsAccessibility;
         public final boolean repeatLast;
         public final boolean cancelTask;
         public final boolean pauseTask;
@@ -55,6 +57,7 @@ public final class CommandRouter {
                 String reply,
                 boolean stopService,
                 boolean needsUnlock,
+                boolean needsAccessibility,
                 boolean repeatLast,
                 boolean cancelTask,
                 boolean pauseTask,
@@ -65,6 +68,7 @@ public final class CommandRouter {
             this.reply = reply;
             this.stopService = stopService;
             this.needsUnlock = needsUnlock;
+            this.needsAccessibility = needsAccessibility;
             this.repeatLast = repeatLast;
             this.cancelTask = cancelTask;
             this.pauseTask = pauseTask;
@@ -73,26 +77,30 @@ public final class CommandRouter {
         }
 
         static Outcome say(String reply) {
-            return new Outcome(true, reply, false, false, false, false, false, false, null);
+            return new Outcome(true, reply, false, false, false, false, false, false, false, null);
         }
 
         static Outcome stop(String reply) {
-            return new Outcome(true, reply, true, false, false, false, false, false, null);
+            return new Outcome(true, reply, true, false, false, false, false, false, false, null);
         }
 
         static Outcome ask(String prompt, Runnable action) {
-            return new Outcome(true, prompt, false, false, false, false, false, false, action);
+            return new Outcome(true, prompt, false, false, false, false, false, false, false, action);
         }
 
         static Outcome unlockNeeded(String prompt) {
-            return new Outcome(true, prompt, false, true, false, false, false, false, null);
+            return new Outcome(true, prompt, false, true, false, false, false, false, false, null);
         }
 
-        static final Outcome REPEAT = new Outcome(true, "", false, false, true, false, false, false, null);
-        static final Outcome CANCEL = new Outcome(true, "Theek hai, task cancel kar diya.", false, false, false, true, false, false, null);
-        static final Outcome PAUSE = new Outcome(true, "Task pause kar diya. Resume bolkar aage badhao.", false, false, false, false, true, false, null);
-        static final Outcome RESUME = new Outcome(true, "Task resume kar rahi hoon.", false, false, false, false, false, true, null);
-        static final Outcome PASS = new Outcome(false, "", false, false, false, false, false, false, null);
+        static Outcome noAccess() {
+            return new Outcome(true, NO_ACCESS, false, false, true, false, false, false, false, null);
+        }
+
+        static final Outcome REPEAT = new Outcome(true, "", false, false, false, true, false, false, false, null);
+        static final Outcome CANCEL = new Outcome(true, "Theek hai, task cancel kar diya.", false, false, false, false, true, false, false, null);
+        static final Outcome PAUSE = new Outcome(true, "Task pause kar diya. Resume bolkar aage badhao.", false, false, false, false, false, true, false, null);
+        static final Outcome RESUME = new Outcome(true, "Task resume kar rahi hoon.", false, false, false, false, false, false, true, null);
+        static final Outcome PASS = new Outcome(false, "", false, false, false, false, false, false, false, null);
     }
 
     private static final Set<String> OPEN_FILLER = new HashSet<>(Arrays.asList(
@@ -109,8 +117,82 @@ public final class CommandRouter {
     private CommandRouter() {
     }
 
+    public static String normalizeCommand(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String t = raw.toLowerCase(Locale.ROOT).trim().replaceAll("\\s+", " ");
+        t = t.replace("you tube", "youtube")
+                .replace("whats app", "whatsapp")
+                .replace("what's app", "whatsapp")
+                .replace("wi fi", "wifi")
+                .replace("wi-fi", "wifi")
+                .replace("flash light", "flashlight")
+                .replace("blue tooth", "bluetooth")
+                .replace("face book", "facebook")
+                .replace("insta gram", "instagram")
+                .replace("tele gram", "telegram")
+                .replace("play store", "playstore")
+                .replace("g mail", "gmail")
+                .replace("cal culator", "calculator")
+                .replace("hot spot", "hotspot");
+        return t;
+    }
+
+    public static ThemePreset.LookMode detectLookMode(String normalized) {
+        if (normalized == null || normalized.isEmpty()) {
+            return null;
+        }
+        if (any(normalized, "humanoid mode", "humanoid look", "hologram mode", "hologram look",
+                "human mode", "ह्यूमनॉइड", "होलोग्राम")
+                || word(normalized, "humanoid")) {
+            return ThemePreset.LookMode.HUMANOID;
+        }
+        if (any(normalized, "web orb", "web mode", "web look", "network orb", "वेब ऑर्ब")) {
+            return ThemePreset.LookMode.WEB_ORB;
+        }
+        if (any(normalized, "neural orb", "neural mode", "orb mode", "particle orb", "न्यूरल ऑर्ब", "ऑर्ब मोड")) {
+            return ThemePreset.LookMode.NEURAL_ORB;
+        }
+        return null;
+    }
+
+    public static ThemePreset.AccentColor detectAccentColor(String normalized) {
+        if (normalized == null || normalized.isEmpty()) {
+            return null;
+        }
+        if (any(normalized, "color", "colour", "theme", "rang", "रंग", "mode",
+                "crimson", "reactor blue", "arc cyan", "neon rose", "solar gold", "cyber emerald", "holo violet")) {
+            if (any(normalized, "crimson", "red", "laal", "lal", "लाल")) {
+                return ThemePreset.AccentColor.CRIMSON;
+            }
+            if (any(normalized, "cyan", "aqua", "teal", "सियान")) {
+                return ThemePreset.AccentColor.ARC_CYAN;
+            }
+            if (any(normalized, "blue", "neela", "nila", "नीला")) {
+                return ThemePreset.AccentColor.REACTOR_BLUE;
+            }
+            if (any(normalized, "rose", "pink", "gulabi", "गुलाबी")) {
+                return ThemePreset.AccentColor.NEON_ROSE;
+            }
+            if (any(normalized, "gold", "yellow", "amber", "peela", "pila", "पीला")) {
+                return ThemePreset.AccentColor.SOLAR_GOLD;
+            }
+            if (any(normalized, "emerald", "green", "hara", "हरा")) {
+                return ThemePreset.AccentColor.CYBER_EMERALD;
+            }
+            if (any(normalized, "violet", "purple", "baingani", "बैंगनी")) {
+                return ThemePreset.AccentColor.HOLO_VIOLET;
+            }
+        }
+        return null;
+    }
+
     public static Outcome route(Context c, String raw) {
-        String t = raw.toLowerCase(Locale.ROOT).trim();
+        String t = normalizeCommand(raw);
+        if (t.isEmpty()) {
+            return Outcome.PASS;
+        }
         int words = t.split("\\s+").length;
 
         // ---- Control commands (always allowed) ----
@@ -134,6 +216,20 @@ public final class CommandRouter {
             return Outcome.RESUME;
         }
 
+        // ---- Live look & theme voice switching ----
+        ThemePreset.LookMode look = detectLookMode(t);
+        if (look != null) {
+            Prefs.setLookMode(c, look.key);
+            NimraState.notifyThemeChanged();
+            return Outcome.say(look.title + " mode activate kar diya.");
+        }
+        ThemePreset.AccentColor accent = detectAccentColor(t);
+        if (accent != null && words <= 5) {
+            Prefs.setAccentColor(c, accent.key);
+            NimraState.notifyThemeChanged();
+            return Outcome.say("Theme colour " + accent.label + " set kar diya.");
+        }
+
         // ---- Lock-screen awareness (NEVER bypass Android PIN/pattern/biometric) ----
         KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
         if (km != null && km.isKeyguardLocked() && Prefs.lockScreenSafeOnly(c)
@@ -143,8 +239,9 @@ public final class CommandRouter {
         }
 
         // ---- Safe hardware/info commands ----
-        if (any(t, "torch", "flashlight", "टॉर्च", "फ्लैशलाइट")) {
-            boolean off = any(t, " off", "band", "bujha", "बंद", "बुझा");
+        if (any(t, "torch", "flashlight", "batti", "flash on", "flash off", "light on", "light off",
+                "टॉर्च", "फ्लैशलाइट", "बत्ती")) {
+            boolean off = any(t, "off", "band", "bujha", "bujhao", "बंद", "बुझा");
             return Outcome.say(torch(c, !off));
         }
 
@@ -247,17 +344,17 @@ public final class CommandRouter {
         if (any(t, "read this screen", "read screen", "screen padho", "स्क्रीन पढ़ो")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             String screenText = s.readScreenText(380);
             return Outcome.say(screenText.isEmpty()
                     ? "Is screen par readable text nahi mila."
                     : "Screen par likha hai: " + screenText);
         }
-        if (any(t, "lock my phone", "lock phone", "lock screen", "phone lock")) {
+        if (any(t, "lock my phone", "lock phone", "lock screen", "phone lock", "screen lock", "फोन लॉक")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             return Outcome.say(s.lockScreen() ? "Phone lock kar diya." : "Is Android version par lock action supported nahi hai.");
         }
@@ -265,7 +362,7 @@ public final class CommandRouter {
                 || (words <= 3 && word(t, "back"))) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.back();
             return Outcome.say("");
@@ -273,7 +370,7 @@ public final class CommandRouter {
         if (words <= 3 && (word(t, "home") || any(t, "होम")) || any(t, "home screen")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.home();
             return Outcome.say("");
@@ -281,7 +378,7 @@ public final class CommandRouter {
         if (any(t, "recent apps", "recents", "recent app", "रिसेंट")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.recents();
             return Outcome.say("");
@@ -289,7 +386,7 @@ public final class CommandRouter {
         if (words <= 4 && any(t, "notification", "नोटिफिकेशन")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.notifications();
             return Outcome.say("");
@@ -297,7 +394,7 @@ public final class CommandRouter {
         if (any(t, "first result", "pehla result", "play first", "पहला रिजल्ट")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             return Outcome.say(s.clickFirstSearchResult()
                     ? "Pehla result open kar rahi hoon."
@@ -309,7 +406,7 @@ public final class CommandRouter {
                 || (shortHindi && any(t, "neeche", "नीचे"))) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.scroll(true);
             return Outcome.say("");
@@ -318,7 +415,7 @@ public final class CommandRouter {
                 || (shortHindi && any(t, "upar", "ऊपर"))) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             s.scroll(false);
             return Outcome.say("");
@@ -328,7 +425,7 @@ public final class CommandRouter {
         if (clickTarget != null) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             return Outcome.say(s.clickByText(clickTarget) ? "" : clickTarget + " screen par nahi mila.");
         }
@@ -337,7 +434,7 @@ public final class CommandRouter {
         if (typeText != null && !typeText.isEmpty() && !t.startsWith("type of")) {
             NimraAccessibilityService s = NimraAccessibilityService.get();
             if (s == null) {
-                return Outcome.say(NO_ACCESS);
+                return Outcome.noAccess();
             }
             return Outcome.say(s.typeText(typeText) ? "" : "Typing ke liye koi text box select nahi hai.");
         }
@@ -384,7 +481,7 @@ public final class CommandRouter {
         }
 
         // ---- Open app ----
-        if (any(t, "open ", "kholo", "khol do", "khol ", "launch ", "ओपन", "खोलो", "खोल")) {
+        if (any(t, "open ", "kholo", "khol do", "khol ", "launch ", "chalu karo", "ओपन", "खोलो", "खोल", "चालू")) {
             String name = removeWords(t, OPEN_FILLER);
             if (name.isEmpty()) {
                 return Outcome.say("Kaunsa app kholun?");

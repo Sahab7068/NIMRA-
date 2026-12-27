@@ -51,8 +51,25 @@ public class SettingsActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (container != null) {
+            buildSections();
+        }
+    }
+
     private void buildSections() {
         container.removeAllViews();
+
+        // 0. Look and theme (Neural orb, Web orb, Humanoid + 7 glowing colours)
+        LinearLayout lookCard = addSection("Look and theme", R.drawable.bg_glass_violet);
+        String lookLabel = com.nimra.ai.ui.ThemePreset.currentLook(this).title;
+        String accentLabel = com.nimra.ai.ui.ThemePreset.currentAccent(this).label;
+        addText(lookCard, "Current: " + lookLabel + " • " + accentLabel
+                + "\nSwitch between Neural orb, Web orb, Humanoid hologram, and 7 glowing colour accents.");
+        addButton(lookCard, "Open Look and theme", v ->
+                startActivity(new Intent(this, LookThemeActivity.class)));
 
         // 1-4. AI Providers, API Keys, Local Connections, Models
         LinearLayout aiCard = addSection("1–4. AI Providers, Keys, Local & Models", R.drawable.bg_glass);

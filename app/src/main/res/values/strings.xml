@@ -31,4 +31,18 @@
     <string name="settings_wake">Require wake word before commands</string>
     <string name="settings_save">Save</string>
     <string name="settings_note">API keys are encrypted in Android Keystore on this device and never logged or committed.</string>
+    <string name="look_theme_title">Look and theme</string>
+    <string name="look_default_header">Your default look</string>
+    <string name="look_voice_hint">NIMRA opens with this one. Say “humanoid mode”, “web orb”, or “orb mode”, or tap the figure at the top, to change it for now.</string>
+    <string name="look_colour_header">Colour</string>
+    <string name="dashboard_wordmark">NIMRA</string>
+    <string name="dashboard_standalone">Standalone</string>
+    <string name="dashboard_tap_core">Tap the core to talk</string>
+    <string name="dashboard_ask_hint">Ask NIMRA</string>
+    <string name="pill_vision">Ask about what you see</string>
+    <string name="pill_pilot">Pilot: operate phone</string>
+    <string name="pill_look">Look and theme</string>
+    <string name="pill_search">Web Search</string>
+    <string name="pill_code">Code Assist</string>
+    <string name="pill_memory">Memory</string>
 </resources>

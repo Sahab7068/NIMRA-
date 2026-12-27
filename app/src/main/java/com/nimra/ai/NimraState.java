@@ -28,6 +28,7 @@ public final class NimraState {
     private static volatile String activeEngine = "Local-first • Ready";
     private static volatile float level = 0f;
     private static volatile boolean paused = false;
+    private static volatile int themeVersion = 0;
     private static volatile List<AutopilotPlanner.TaskStep> currentSteps = Collections.emptyList();
 
     private NimraState() {
@@ -120,6 +121,15 @@ public final class NimraState {
         currentSteps = steps == null
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(steps));
+        fire();
+    }
+
+    public static int getThemeVersion() {
+        return themeVersion;
+    }
+
+    public static void notifyThemeChanged() {
+        themeVersion++;
         fire();
     }
 }

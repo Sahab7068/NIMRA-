@@ -1,1061 +1,1107 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/nimra_bg">
+    android:background="#02090D"
+    android:fitsSystemWindows="true">
 
-    <!-- Full-bleed atmospheric 3D holographic background -->
-    <ImageView
-        android:id="@+id/bgHoloImage"
+    <!-- Subtle bottom ambient glow tinted dynamically by active accent color -->
+    <View
+        android:id="@+id/bgGlow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Full-screen procedural 3D hologram / neural orb / web orb -->
+    <com.nimra.ai.ui.OrbView
+        android:id="@+id/orb"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.88"
-        android:contentDescription="Holographic grid backdrop"
-        android:scaleType="centerCrop"
-        android:src="@drawable/img_holo_bg" />
+        android:clickable="true"
+        android:contentDescription="Tap core to talk to NIMRA"
+        android:focusable="true" />
 
-    <!-- Main scrollable tab container -->
-    <ScrollView
-        android:id="@+id/mainScroll"
+    <!-- Minimal floating dashboard UI matching reference screenshots -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:fillViewport="true"
-        android:paddingBottom="96dp"
-        android:scrollbars="none">
+        android:orientation="vertical">
 
+        <!-- Top bar: NIMRA wordmark + status dot | Figure, Hub, Sliders icons -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="22dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.32"
+                    android:text="@string/dashboard_wordmark"
+                    android:textColor="#F4F8FF"
+                    android:textSize="19sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/statusDot"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp" />
+
+                    <TextView
+                        android:id="@+id/statusSubtitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/dashboard_standalone"
+                        android:textColor="#B4BDCB"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnCycleLook"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Switch hologram look mode"
+                android:padding="12dp"
+                android:src="@drawable/ic_figure" />
+
+            <ImageButton
+                android:id="@+id/btnOpenHub"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Open NIMRA Pilot, Tools, Memory and Config hub"
+                android:padding="12dp"
+                android:src="@drawable/ic_chat" />
+
+            <ImageButton
+                android:id="@+id/btnSettings"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Open Settings"
+                android:padding="12dp"
+                android:src="@drawable/ic_sliders" />
+        </LinearLayout>
+
+        <!-- Transparent touch-through area so tapping the orb triggers voice -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clickable="false"
+            android:focusable="false" />
+
+        <!-- Subtle core hint + large greeting / live transcript headline -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="18dp">
+
+            <TextView
+                android:id="@+id/coreHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dashboard_tap_core"
+                android:textColor="#C4CEDC"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/greetingHeadline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="3"
+                android:text="Good morning"
+                android:textColor="#F4F8FF"
+                android:textSize="31sp" />
+
+            <TextView
+                android:id="@+id/liveSubLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="2"
+                android:textColor="#9EB0C7"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <!-- Quick controls shown only during active voice / reply -->
+            <LinearLayout
+                android:id="@+id/liveActionRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/btnQuickStop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="64dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="Stop"
+                    android:textColor="#FF6B81"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnQuickRepeat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="64dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="Repeat"
+                    android:textColor="#F4F8FF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnQuickClear"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="64dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="Clear"
+                    android:textColor="#9EB0C7"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Horizontal frosted quick-action pills -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="12dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/pillVision"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:clickable="true"
+                    android:contentDescription="Ask about what you see"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="18dp">
+
+                    <ImageView
+                        android:id="@+id/pillVisionIcon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_camera" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/pill_vision"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pillPilot"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:clickable="true"
+                    android:contentDescription="Pilot mode operate phone by voice"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="18dp">
+
+                    <ImageView
+                        android:id="@+id/pillPilotIcon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_target" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/pill_pilot"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pillLook"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:clickable="true"
+                    android:contentDescription="Open Look and theme"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="18dp">
+
+                    <ImageView
+                        android:id="@+id/pillLookIcon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_figure" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/pill_look"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pillSearch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:clickable="true"
+                    android:contentDescription="Web Search with SearXNG"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/pill_search"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pillCode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:clickable="true"
+                    android:contentDescription="Code Assist with Tabby"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/pill_code"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pillMemory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:clickable="true"
+                    android:contentDescription="Open local Memory"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/pill_memory"
+                        android:textColor="#F0F4FA"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- Bottom frosted capsule command bar -->
+        <LinearLayout
+            android:id="@+id/inputCapsule"
+            android:layout_width="match_parent"
+            android:layout_height="62dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:layout_marginBottom="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <ImageButton
+                android:id="@+id/btnBarCamera"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Pick image for Vision AI"
+                android:padding="12dp"
+                android:src="@drawable/ic_camera" />
+
+            <ImageButton
+                android:id="@+id/btnBarPilot"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Speak a Pilot Mode voice command"
+                android:padding="12dp"
+                android:src="@drawable/ic_target" />
+
+            <EditText
+                android:id="@+id/quickCommandInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/dashboard_ask_hint"
+                android:imeOptions="actionSend"
+                android:inputType="textCapSentences"
+                android:maxLines="1"
+                android:textColor="#F4F8FF"
+                android:textColorHint="#A6B3C6"
+                android:textSize="16sp" />
+
+            <FrameLayout
+                android:id="@+id/btnMicSend"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:clickable="true"
+                android:contentDescription="Voice command or send message"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/iconMicSend"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_mic" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Slide-up / Overlay Hub Drawer preserving ALL Pilot, Tools, Memory & Config features -->
+    <FrameLayout
+        android:id="@+id/hubOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#B8000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/hubSheet"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginTop="46dp"
+            android:clickable="true"
+            android:focusable="true"
             android:orientation="vertical"
             android:paddingStart="16dp"
             android:paddingTop="14dp"
             android:paddingEnd="16dp"
             android:paddingBottom="16dp">
 
-            <!-- Top Header Bar -->
+            <!-- Hub Header -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingBottom="10dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.14"
+                    android:text="NIMRA HUB"
+                    android:textColor="#F4F8FF"
+                    android:textSize="17sp" />
 
-                    <TextView
-                        android:id="@+id/title"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:letterSpacing="0.10"
-                        android:text="@string/app_name"
-                        android:textColor="@color/cyan"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/subtitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tagline"
-                        android:textColor="@color/text_dim"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/enginePill"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnListen"
+                    style="@style/NimraPrimary"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_holo_pill"
-                    android:ellipsize="end"
-                    android:maxWidth="156dp"
-                    android:maxLines="1"
-                    android:paddingStart="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="6dp"
-                    android:text="Local-first"
-                    android:textColor="@color/cyan"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="24h Listen"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCloseHub"
+                    style="@style/NimraOutline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:minWidth="60dp"
+                    android:text="Close" />
             </LinearLayout>
 
-            <!-- ============ TAB 0: CORE (3D HOLOGRAPHIC DASHBOARD) ============ -->
+            <!-- Hub Tab Bar -->
             <LinearLayout
-                android:id="@+id/tabCore"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <com.nimra.ai.ui.OrbView
-                    android:id="@+id/orb"
-                    android:layout_width="match_parent"
-                    android:layout_height="268dp"
-                    android:layout_marginTop="4dp"
-                    android:contentDescription="Interactive 3D holographic NIMRA AI avatar" />
+                android:layout_height="48dp"
+                android:layout_marginBottom="10dp"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/stateLabel"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:id="@+id/navPilot"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
-                    android:letterSpacing="0.04"
-                    android:text="@string/state_off"
-                    android:textColor="@color/cyan"
-                    android:textSize="14sp"
+                    android:text="@string/nav_pilot"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <com.nimra.ai.ui.WaveformView
-                    android:id="@+id/waveform"
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp" />
-
-                <!-- Voice / Text Quick Command Input -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_input_holo"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="6dp">
-
-                    <EditText
-                        android:id="@+id/quickCommandInput"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@android:color/transparent"
-                        android:hint="Ask NIMRA or type command…"
-                        android:imeOptions="actionSend"
-                        android:inputType="text"
-                        android:minHeight="48dp"
-                        android:textColor="@color/text_white"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSendCommand"
-                        style="@style/NimraPrimary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:minWidth="64dp"
-                        android:text="Ask"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Chat Preview Bubbles -->
                 <TextView
-                    android:id="@+id/userBubble"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_glass"
-                    android:maxWidth="310dp"
-                    android:padding="12dp"
-                    android:textColor="@color/text_white"
+                    android:id="@+id/navTools"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/nav_tools"
                     android:textSize="13sp"
-                    android:visibility="gone" />
+                    android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/replyBubble"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_glass_violet"
-                    android:maxWidth="310dp"
-                    android:padding="12dp"
-                    android:textColor="@color/text_white"
+                    android:id="@+id/navMemory"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/nav_memory"
                     android:textSize="13sp"
-                    android:visibility="gone" />
+                    android:textStyle="bold" />
 
-                <!-- 2x2 Holographic Status Grid -->
-                <LinearLayout
+                <TextView
+                    android:id="@+id/navConfig"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/nav_config"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
+                    android:paddingBottom="24dp">
 
+                    <!-- PILOT TAB -->
                     <LinearLayout
-                        android:id="@+id/cardLocalAi"
-                        android:layout_width="0dp"
+                        android:id="@+id/tabPilot"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:minHeight="68dp"
-                        android:orientation="vertical"
-                        android:padding="12dp">
+                        android:orientation="vertical">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="LOCAL AI"
-                            android:textColor="@color/emerald"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
+                            android:background="@drawable/bg_glass"
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/localAiValue"
-                            android:layout_width="wrap_content"
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="PILOT READINESS"
+                                    android:textColor="@color/cyan"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnSetup"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="48dp"
+                                    android:text="@string/btn_setup" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/pilotReadinessText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:lineSpacingExtra="4dp"
+                                android:textColor="@color/text_white"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:text="Not configured"
-                            android:textColor="@color/text_white"
-                            android:textSize="12sp" />
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_glass_violet"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="QUICK VOICE / ONE-TAP ACTIONS"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActTorch"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:text="Torch" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActWifi"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:text="Wi-Fi" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActNotif"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_weight="1"
+                                    android:text="Notifs" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActScreen"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:text="Read Screen" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActAlarm"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:text="7AM Alarm" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnActLock"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_weight="1"
+                                    android:text="Lock" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_glass"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="MULTI-STEP AUTOPILOT"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <EditText
+                                android:id="@+id/autopilotInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_input_holo"
+                                android:hint="YouTube kholo, Java tutorial search karo..."
+                                android:minHeight="48dp"
+                                android:padding="12dp"
+                                android:textColor="@color/text_white"
+                                android:textColorHint="@color/text_dim"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnRunAutopilot"
+                                    style="@style/NimraPrimary"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:text="Run Autopilot" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnCancelAutopilot"
+                                    style="@style/NimraDanger"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="48dp"
+                                    android:text="Cancel" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/autopilotTimelineText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:fontFamily="monospace"
+                                android:text="No multi-step task running."
+                                android:textColor="@color/text_dim"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="14dp"
+                                android:text="TASK HISTORY"
+                                android:textColor="@color/cyan"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/taskHistoryText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="No completed tasks yet."
+                                android:textColor="@color/text_dim"
+                                android:textSize="11sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
+                    <!-- TOOLS TAB -->
                     <LinearLayout
-                        android:id="@+id/cardCloudAi"
-                        android:layout_width="0dp"
+                        android:id="@+id/tabTools"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_violet"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:minHeight="68dp"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:visibility="gone">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="CLOUD AI"
-                            android:textColor="@color/violet"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
+                            android:background="@drawable/bg_glass"
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/cloudAiValue"
-                            android:layout_width="wrap_content"
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="SEARXNG WEB SEARCH"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <EditText
+                                android:id="@+id/searchQueryInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_input_holo"
+                                android:hint="Search query..."
+                                android:paddingStart="12dp"
+                                android:paddingEnd="12dp"
+                                android:textColor="@color/text_white"
+                                android:textColorHint="@color/text_dim"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnRunSearch"
+                                    style="@style/NimraPrimary"
+                                    android:layout_width="0dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:text="Search" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnSummarizeSearch"
+                                    style="@style/NimraOutline"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="48dp"
+                                    android:text="Summarize" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/searchResultsContainer"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="vertical" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:text="None configured"
-                            android:textColor="@color/text_white"
-                            android:textSize="12sp" />
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_glass_violet"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="TABBY / CODING ASSISTANT"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <EditText
+                                android:id="@+id/codePromptInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_input_holo"
+                                android:hint="Describe code or paste prefix..."
+                                android:minHeight="60dp"
+                                android:padding="12dp"
+                                android:textColor="@color/text_white"
+                                android:textColorHint="@color/text_dim"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRunCode"
+                                style="@style/NimraPrimary"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:text="Generate / Complete Code" />
+
+                            <TextView
+                                android:id="@+id/codeOutputText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/text_white"
+                                android:textIsSelectable="true"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_glass"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="VISION AI (PHOTO PICKER)"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <EditText
+                                android:id="@+id/visionPromptInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_input_holo"
+                                android:hint="What do you want to ask about this image?"
+                                android:paddingStart="12dp"
+                                android:paddingEnd="12dp"
+                                android:textColor="@color/text_white"
+                                android:textColorHint="@color/text_dim"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPickVisionImage"
+                                style="@style/NimraOutline"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:text="Pick Image / Screenshot" />
+
+                            <ImageView
+                                android:id="@+id/visionPreview"
+                                android:layout_width="match_parent"
+                                android:layout_height="180dp"
+                                android:layout_marginTop="8dp"
+                                android:contentDescription="Selected image preview"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/visionResultText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:textColor="@color/text_white"
+                                android:textSize="12sp" />
+                        </LinearLayout>
                     </LinearLayout>
-                </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
+                    <!-- MEMORY TAB -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/tabMemory"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnAddMemory"
+                                style="@style/NimraPrimary"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:text="Add Memory" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnExportMemory"
+                                style="@style/NimraOutline"
+                                android:layout_width="wrap_content"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="6dp"
+                                android:text="Export" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnClearMemory"
+                                style="@style/NimraDanger"
+                                android:layout_width="wrap_content"
+                                android:layout_height="48dp"
+                                android:text="Clear" />
+                        </LinearLayout>
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="SYSTEM"
+                            android:layout_marginTop="12dp"
+                            android:text="SAVED PREFERENCES &amp; NOTES"
                             android:textColor="@color/cyan"
-                            android:textSize="10sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
-                        <TextView
-                            android:id="@+id/sysValue"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:id="@+id/memoryNotesContainer"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="RAM —  •  Bat —"
-                            android:textColor="@color/text_white"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass"
-                        android:orientation="vertical"
-                        android:padding="12dp">
+                            android:orientation="vertical" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="NETWORK"
+                            android:layout_marginTop="14dp"
+                            android:text="CHAT HISTORY"
                             android:textColor="@color/cyan"
-                            android:textSize="10sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
-                        <TextView
-                            android:id="@+id/netValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="Checking…"
+                        <EditText
+                            android:id="@+id/memorySearchInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_input_holo"
+                            android:hint="Search chats..."
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
                             android:textColor="@color/text_white"
+                            android:textColorHint="@color/text_dim"
                             android:textSize="12sp" />
-                    </LinearLayout>
-                </LinearLayout>
 
-                <!-- Primary Voice Control Row -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnListen"
-                        style="@style/NimraPrimary"
-                        android:layout_width="0dp"
-                        android:layout_height="56dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:text="@string/btn_start"
-                        android:textSize="14sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnStopSpeech"
-                        style="@style/NimraDanger"
-                        android:layout_width="wrap_content"
-                        android:layout_height="56dp"
-                        android:minWidth="74dp"
-                        android:text="@string/btn_emergency_stop"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Secondary Quick Controls -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRepeat"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Repeat" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnProvidersQuick"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:text="Providers" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ============ TAB 1: PILOT MODE & AUTOPILOT ============ -->
-            <LinearLayout
-                android:id="@+id/tabPilot"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="NIMRA PILOT MODE"
-                    android:textColor="@color/cyan"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Voice-controlled phone actions using official Android APIs &amp; explicit Accessibility consent. Lock-screen PIN/biometrics are never bypassed."
-                    android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Permission &amp; Lock-Screen Readiness"
-                        android:textColor="@color/emerald"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/pilotReadinessText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="@color/text_white"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSetup"
-                        style="@style/NimraOutline"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="10dp"
-                        android:text="Open Permission Setup Checklist" />
-                </LinearLayout>
-
-                <!-- Quick Safe Actions -->
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="Quick Voice Actions"
-                    android:textColor="@color/cyan"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActTorch"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Torch" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActWifi"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Wi-Fi" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActNotif"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:text="Read Notif" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActScreen"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Read Screen" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActAlarm"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="7AM Alarm" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnActLock"
-                        style="@style/NimraDanger"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:text="Lock Phone" />
-                </LinearLayout>
-
-                <!-- Autopilot Timeline -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_glass_violet"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Autopilot Task Execution Timeline"
-                        android:textColor="@color/violet"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <EditText
-                        android:id="@+id/autopilotInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_input_holo"
-                        android:hint="e.g. open youtube, search java tutorials"
-                        android:minHeight="48dp"
-                        android:padding="10dp"
-                        android:textColor="@color/text_white"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnRunAutopilot"
-                            style="@style/NimraPrimary"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:text="Run Autopilot" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnCancelAutopilot"
-                            style="@style/NimraDanger"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:text="Cancel" />
+                        <LinearLayout
+                            android:id="@+id/memoryChatContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/autopilotTimelineText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:lineSpacingExtra="4dp"
-                        android:text="No multi-step task running."
-                        android:textColor="@color/text_white"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Task History -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Task Execution History"
-                        android:textColor="@color/cyan"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/taskHistoryText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="No completed tasks yet."
-                        android:textColor="@color/text_dim"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ============ TAB 2: TOOLS (SEARXNG, TABBY CODE, VISION MODE) ============ -->
-            <LinearLayout
-                android:id="@+id/tabTools"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <!-- SearXNG Web Search -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="SearXNG Self-Hosted Web Search"
-                        android:textColor="@color/cyan"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <EditText
-                        android:id="@+id/searchQueryInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_input_holo"
-                        android:hint="Search query…"
-                        android:minHeight="48dp"
-                        android:padding="10dp"
-                        android:textColor="@color/text_white"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="13sp" />
-
+                    <!-- CONFIG TAB -->
                     <LinearLayout
+                        android:id="@+id/tabConfig"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnRunSearch"
-                            style="@style/NimraPrimary"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:text="Search" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_glass"
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSummarizeSearch"
-                            style="@style/NimraOutline"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:text="Summarize" />
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="SYSTEM &amp; PROVIDERS"
+                                android:textColor="@color/cyan"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/sysStatsSummary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:textColor="@color/text_white"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnOpenLookTheme"
+                                style="@style/NimraPrimary"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="12dp"
+                                android:text="Look and theme (3 Modes &amp; 7 Colours)" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnOpenProviders"
+                                style="@style/NimraOutline"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:text="AI Providers &amp; API Management" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnOpenFullSettings"
+                                style="@style/NimraOutline"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="8dp"
+                                android:text="18-Section Settings Dashboard" />
+
+                            <TextView
+                                android:id="@+id/configSummaryText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="14dp"
+                                android:fontFamily="monospace"
+                                android:lineSpacingExtra="3dp"
+                                android:textColor="@color/text_dim"
+                                android:textSize="11sp" />
+                        </LinearLayout>
                     </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/searchResultsContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="vertical" />
-                </LinearLayout>
-
-                <!-- Tabby / Coding Assistant -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass_violet"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Tabby &amp; AI Coding Assistant"
-                        android:textColor="@color/violet"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <EditText
-                        android:id="@+id/codePromptInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_input_holo"
-                        android:hint="Describe code or paste prefix…"
-                        android:minHeight="64dp"
-                        android:padding="10dp"
-                        android:textColor="@color/text_white"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRunCode"
-                        style="@style/NimraOutline"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="8dp"
-                        android:text="Generate / Complete Code" />
-
-                    <TextView
-                        android:id="@+id/codeOutputText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:fontFamily="monospace"
-                        android:textColor="@color/text_white"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- Vision Mode (Zero-Permission Android Photo Picker) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Vision Mode (Consent-Based Image Analysis)"
-                        android:textColor="@color/emerald"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Select a user-approved screenshot or image via Android Photo Picker. Uses your configured local/cloud Vision model (cloud requires consent)."
-                        android:textColor="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/visionPromptInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_input_holo"
-                        android:hint="Question about image (default: Read text &amp; explain)"
-                        android:minHeight="48dp"
-                        android:padding="10dp"
-                        android:textColor="@color/text_white"
-                        android:textColorHint="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPickVisionImage"
-                        style="@style/NimraPrimary"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="8dp"
-                        android:text="Pick Screenshot / Image to Analyze" />
-
-                    <ImageView
-                        android:id="@+id/visionPreview"
-                        android:layout_width="match_parent"
-                        android:layout_height="150dp"
-                        android:layout_marginTop="8dp"
-                        android:contentDescription="Selected screenshot preview"
-                        android:scaleType="centerInside"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/visionResultText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:textColor="@color/text_white"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ============ TAB 3: MEMORY SYSTEM ============ -->
-            <LinearLayout
-                android:id="@+id/tabMemory"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Memory &amp; History"
-                    android:textColor="@color/cyan"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnAddMemory"
-                        style="@style/NimraPrimary"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Add Memory" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnExportMemory"
-                        style="@style/NimraOutline"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Export JSON" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnClearMemory"
-                        style="@style/NimraDanger"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:text="Clear" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="Saved User Preferences / Memories"
-                    android:textColor="@color/emerald"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/memoryNotesContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="vertical" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="Searchable Conversation History"
-                    android:textColor="@color/violet"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <EditText
-                    android:id="@+id/memorySearchInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_input_holo"
-                    android:hint="Search chats…"
-                    android:minHeight="48dp"
-                    android:padding="10dp"
-                    android:textColor="@color/text_white"
-                    android:textColorHint="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:id="@+id/chatHistoryContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-
-            <!-- ============ TAB 4: CONFIG HUB ============ -->
-            <LinearLayout
-                android:id="@+id/tabConfig"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="System Control Hub"
-                    android:textColor="@color/cyan"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="AI Providers &amp; API Management"
-                        android:textColor="@color/cyan"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Configure 7 Local/Self-Hosted services (Ollama, LM Studio, Whisper, Vosk, SpeechBrain, Tabby, SearXNG) and 7 Cloud AI providers (Gemini, Groq, OpenRouter, Hugging Face, Cohere, Fireworks AI, DeepInfra)."
-                        android:textColor="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnOpenProviders"
-                        style="@style/NimraPrimary"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="12dp"
-                        android:text="Manage AI Providers &amp; Keys" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass_violet"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="18-Section Settings Dashboard"
-                        android:textColor="@color/violet"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Voice Engine, TTS Voice/Speed/Pitch, Pilot Mode, Accessibility, Permissions, Privacy &amp; Cloud Consent, Network Timeouts, Language, Dark/Light Theme, Backup &amp; Diagnostics."
-                        android:textColor="@color/text_dim"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSettings"
-                        style="@style/NimraOutline"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="12dp"
-                        android:text="Open Full Settings Dashboard" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_glass"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Live Provider Summary"
-                        android:textColor="@color/emerald"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/configSummaryText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="@color/text_white"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
+                </FrameLayout>
+            </ScrollView>
         </LinearLayout>
-    </ScrollView>
-
-    <!-- Floating Futuristic Bottom Navigation Dock (48dp+ touch targets) -->
-    <LinearLayout
-        android:id="@+id/bottomDock"
-        android:layout_width="match_parent"
-        android:layout_height="62dp"
-        android:layout_gravity="bottom"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="12dp"
-        android:background="@drawable/bg_holo_dock"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingEnd="6dp">
-
-        <TextView
-            android:id="@+id/navCore"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="◉\nCore"
-            android:textColor="@color/cyan"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/navPilot"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="◈\nPilot"
-            android:textColor="@color/text_dim"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/navTools"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="⌘\nTools"
-            android:textColor="@color/text_dim"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/navMemory"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="◇\nMemory"
-            android:textColor="@color/text_dim"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/navConfig"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="⚙\nConfig"
-            android:textColor="@color/text_dim"
-            android:textSize="11sp" />
-    </LinearLayout>
+    </FrameLayout>
 </FrameLayout>
